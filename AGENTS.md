@@ -79,7 +79,7 @@ If only the viewer job fails, do not rerun that job by itself. Run
 
 ## Workflow
 
-1. Never push to `main`. Open a PR. The other person reviews it.
+1. Never push to `main`. Open a PR. The owner reviews it before the merge.
 2. One commit, one concern. The subject is imperative and under 72 characters.
 3. Before you report work as done, run `verify`. Report its last line exactly.
 4. Report CI status exactly. "11 skipped" is not "passing". A local run is not CI.
@@ -93,7 +93,7 @@ If only the viewer job fails, do not rerun that job by itself. Run
 
 `docs/isa.md` is the interface between the RTL and the assembler.
 
-1. A change to `docs/isa.md` needs a PR that both people approve.
+1. A change to `docs/isa.md` needs a PR that the owner approves.
 2. Land the spec change first, or in the same PR as the RTL and assembler
    changes. `main` never has RTL and assembler that disagree with the spec.
 3. Give every instruction an encoding, a cycle count, and a cocotb test.
@@ -113,7 +113,7 @@ If only the viewer job fails, do not rerun that job by itself. Run
 7. If a change adds state or logic, read the cell count from the hardening
    stats. Put the before and after numbers in the PR description.
 8. Do not change `top_module`, `tiles`, or `clock_hz` in `info.yaml` without
-   agreement from both people and a log entry.
+   a decision from the owner and a log entry.
 
 ## Tests
 
