@@ -2,7 +2,7 @@
 
 This document is the contract between the chip side (RTL) and the program
 side (assembler, timing checker, firmware). A change to this document needs a
-PR that both people approve. See `AGENTS.md`, "ISA contract".
+PR that the owner approves. See `AGENTS.md`, "ISA contract".
 
 Until the Lean model of v0 exists, this document is the specification. After
 it exists, the Lean `exec` function is the specification, and this document
@@ -14,7 +14,7 @@ describes it.
 |---|---|
 | P1 | Total semantics. Every 16-bit word has a defined meaning. An undefined encoding, a set reserved bit, or a bad pin index halts the engine and sets `ILL`. |
 | P2 | Fixed cycle counts. The only variable waits are the stalls listed in [Cycle counts](#cycle-counts). Each one is a function of the program and the input pins only. |
-| P3 | No hidden shared state. The two engines share only `NOW`, the input pin levels, and the host port. Each engine owns its output pins and its capture units. The host sets the ownership before `RUN`. |
+| P3 | No hidden shared state. The engine reads only its own state, `NOW`, the input pin levels, and the FIFO from the host. |
 | P4 | One source of truth. The RTL is proved against the specification. The assembler encodes from the same table. |
 | P5 | Timed actions. A timed action fires at `max(c + L, floor(T))`, where `c` is the cycle the engine loads the compare unit. If `floor(T) < c + L`, the action fires late and sets `LATE`. The timing checker shows that an accepted program never sets `LATE`. |
 
@@ -24,10 +24,22 @@ describes it.
 |---|---|---|
 | `S` | 2 | Input synchronizer depth in cycles. |
 | `L` | 1 | Cycles from loading a compare unit to the earliest pin change. |
+| `N_ENG` | 1 | Number of engines in the v0 RTL. See [Two engines](#two-engines). |
 | Clock | 60 MHz | One cycle is 16.67 ns. |
 
 The cocotb tests assert `S` and `L` exactly. A change to either value is a
 change to this document.
+
+### Cycles and pin levels
+
+Cycle `c` is the clock cycle in which `NOW` = `c` mod 2^16.
+
+1. Output: a pin change at cycle `f` means that the pad has the new level
+   during cycle `f`. The output register loads the level at the end of cycle
+   `f - 1`.
+2. Input: the bus level at cycle `t` is the level that the first synchronizer
+   flip-flop samples at the end of cycle `t`. The engine sees that level
+   during cycle `t + S`.
 
 ## Machine state
 
@@ -37,7 +49,7 @@ Global:
 |---|---|---|
 | `NOW` | 16 | Cycle counter. Increments every cycle and wraps. |
 
-Per engine (two engines, `E0` and `E1`, both run every cycle):
+Engine (the v0 RTL has one engine):
 
 | Name | Width | Meaning |
 |---|---|---|
@@ -47,7 +59,7 @@ Per engine (two engines, `E0` and `E1`, both run every cycle):
 | `T` | 16.8 | Timeline cursor: 16 integer bits, 8 fraction bits. Timed actions use `floor(T)`. |
 | `P0` to `P3` | 16.8 | Period registers. Same format as `T`. |
 | `CAP` | 16 | Timestamp of the last captured edge. |
-| Memory | 512 x 16 | Program and data. One memory per engine. |
+| Memory | 512 x 16 | Program and data. |
 | Flags | 1 each | `E` edge seen, `A` abort pin fired, `LATE`, `OVF` FIFO overflow, `M` missed edge, `ILL` illegal instruction. |
 | `FE` | 1 | Status, not a flag: the FIFO from the host is empty. |
 
@@ -79,12 +91,9 @@ After reset, every `OUT` pin is low and every `IO` pin is released.
 
 An `IO` pin drives `uio_out` and enables `uio_oe` when the engine drives it
 low or high. The `release` action disables `uio_oe`. A pin that is only
-driven low or released acts as an open-drain line.
+driven low or released acts as an open-drain line. `release` on an `OUT`
+pin halts with `ILL`.
 
-Both engines read the level of every input pin. Each output pin and each
-capture unit has one owner engine. The host sets a 14-bit output owner mask
-and a 12-bit capture owner mask before `RUN`. An action on a pin that the
-engine does not own halts with `ILL`.
 
 ## Compare units
 
@@ -119,16 +128,21 @@ any), an enable bit, a `seen` bit, and a 16-bit timestamp.
    timestamp is the bus cycle of the edge: the synchronizer output cycle
    minus `S`.
 3. When `seen` is 1 and another matching edge arrives, the unit keeps the
-   first timestamp and sets the owner engine's `M` flag.
+   first timestamp and sets the `M` flag.
 4. `WAITE` on the pin reads the timestamp and clears `seen`. The unit stays
    enabled with the same mode.
+5. `WAITE` also sees a matching edge in the cycle that the edge reaches the
+   synchronizer output. Then `WAITE` takes that edge, and `seen` stays 0.
+6. If `seen` is 1 and a matching edge reaches the synchronizer output in the
+   cycle that `WAITE` reads the unit, `WAITE` takes the stored timestamp.
+   The unit stores the new edge and `seen` stays 1. `M` does not change.
 
 An edge that arrives before `WAITE` issues is not lost. `WAITE` finds `seen`
 set and completes without a stall.
 
 ## Abort pin
 
-Each engine has one abort setting: an input pin index, an edge (rise, fall,
+The engine has one abort setting: an input pin index, an edge (rise, fall,
 or any), and an enable bit. `ABRT rX` loads it. While it is enabled, `WAITE`
 also ends when the abort pin sees its edge. The abort pin has its own edge
 detector. It does not use a capture unit. Timed actions do not check the
@@ -136,19 +150,58 @@ abort pin.
 
 ## Host port
 
-When `RUN` is low, the host uses the SPI program-load port to:
+The host port is an SPI target on `LOAD_CS_N` (`ui[0]`), `LOAD_SCK`
+(`ui[1]`), `LOAD_MOSI` (`ui[2]`), and `LOAD_MISO` (`uo[0]`).
 
-1. write both program memories,
-2. write the output owner mask and the capture owner mask,
-3. read the flags of both engines.
+1. SPI mode 0: the host samples `LOAD_MISO` and the chip samples `LOAD_MOSI`
+   on the rising edge of `LOAD_SCK`. Bytes are MSB first.
+2. Each `LOAD_SCK` high time and low time is at least 4 cycles. At 60 MHz,
+   `LOAD_SCK` is at most 7.5 MHz. `LOAD_CS_N` falls at least 4 cycles
+   before the first rising edge of `LOAD_SCK`, rises at least 4 cycles
+   after the last falling edge, and stays high for at least 4 cycles
+   between frames.
+3. `LOAD_CS_N` low starts a frame. The first byte is the command. A frame
+   ends when `LOAD_CS_N` goes high. A partial byte at the end is discarded.
+4. `LOAD_MISO` is 0 outside a frame and during the command and address
+   bytes.
+5. Words go high byte first.
 
-When `RUN` is high, each engine has a 4-word FIFO from the host and a 4-word
-FIFO to the host. Each word is 16 bits.
+| Command | Bytes from the host | Bytes to the host | Operation |
+|---|---|---|---|
+| `0x02` WRITE | `a_hi`, `a_lo`, then 2 bytes per word | none | Write words to memory from word address `a` (`a[8:0]`). The address increments after each word and wraps at 512. Ignored while the engine runs. |
+| `0x03` READ | `a_hi`, `a_lo`, 1 dummy byte | 2 bytes per word, after the dummy byte | Read words from memory from word address `a`. The address increments after each word. Returns 0 while the engine runs. |
+| `0x05` STATUS | none | 4 bytes | Byte 0: `RUNNING`, `HALTED`, `ILL`, `LATE`, `OVF`, `M`, `E`, `A` (bit 7 to bit 0). Byte 1: bits 7..5 words in the FIFO from the host, bits 4..2 words in the FIFO to the host, bits 1..0 are 0. Bytes 2 and 3: `pc`, zero-extended to 16 bits. |
+| `0x10` PUSH | 2 bytes per word | none | Put each word into the FIFO from the host. A word that arrives when the FIFO is full is dropped. |
+| `0x11` POP | 1 dummy byte | 2 bytes per word, after the dummy byte | Take words from the FIFO to the host. If the FIFO is empty, the word is 0 and the FIFO does not change. |
 
-`STATUS` (`uo[1]`) is high while at least one engine runs.
+Any other command byte: the port ignores the rest of the frame.
 
-The bit-level protocol of the program-load port is not part of v0. It goes
-into this document with the program loader RTL.
+Each FIFO holds 4 words of 16 bits. Reset clears both FIFOs. `RUN` does
+not clear them, so the host can fill the FIFO from the host before `RUN`.
+
+## Run control
+
+`RUN` is `ui[3]`. It goes through an `S`-stage synchronizer.
+
+1. When the synchronized `RUN` goes from 0 to 1, the engine starts. It sets
+   `pc`, `r1` to `r7`, `T`, `P0` to `P3`, `CAP`, and every flag to 0. It
+   clears every compare unit, every capture unit, and the abort setting.
+   Every `OUT` pin goes low and every `IO` pin is released. The instruction
+   at address 0 issues 2 cycles after the cycle in which the synchronized
+   `RUN` is first 1.
+2. The engine runs until `HALT`, an illegal instruction, or `RUN` low.
+3. When the synchronized `RUN` is 0, the engine stops. The pins keep their
+   levels. Pending compare actions are dropped. `pc` and the flags keep
+   their values, so the host can read them with STATUS.
+4. After `HALT` or an illegal instruction, the engine is halted. The
+   compare units keep running. `RUN` must go low and then high again to
+   restart.
+
+`STATUS` (`uo[1]`) is 1 while the engine runs: synchronized `RUN` is 1 and
+the engine is not halted.
+
+`rst_n` low resets every register. Every `OUT` pin is low and every `IO` pin
+is released.
 
 ## Instruction encoding
 
@@ -268,7 +321,6 @@ which the next instruction issues.
 | G1 | An accepted program never sets `LATE`. | Lean, ISA level |
 | G2 | Each library firmware's pin trace meets its protocol specification for all inputs. | Lean |
 | G3 | The RTL implements each instruction. | sby per instruction, later netlist to Lean |
-| G4 | The timing of one engine does not depend on the other engine or on the host. | sby |
 
 Not proved: pad electrical timing.
 
@@ -293,4 +345,17 @@ lands with the RTL for its instruction.
 | Multi-pin set instruction | Not needed. Two compare units with the same fire cycle change together. |
 | Autopull FIFO | Not in v0. UART, SPI, and I2C work without it. |
 | CRC unit | Not in v0. CAN and 1-Wire CRCs run in firmware. |
-| Program-load port protocol | Added with the program loader RTL. |
+| Second engine | Not in the v0 RTL. See [Two engines](#two-engines). |
+
+## Two engines
+
+The v0 RTL has one engine (`N_ENG` = 1). A second engine is a stretch goal.
+If it is built, this section becomes part of the contract:
+
+1. Each engine has its own state and its own 512 x 16 memory.
+2. The engines share only `NOW`, the input pin levels, and the host port.
+3. Each output pin and each capture unit has one owner engine. The host sets
+   a 14-bit output owner mask and a 12-bit capture owner mask before `RUN`.
+   An action on a pin that the engine does not own halts with `ILL`.
+4. Proof target G4: the timing of one engine does not depend on the other
+   engine or on the host.
