@@ -91,7 +91,8 @@ After reset, every `OUT` pin is low and every `IO` pin is released.
 
 An `IO` pin drives `uio_out` and enables `uio_oe` when the engine drives it
 low or high. The `release` action disables `uio_oe`. A pin that is only
-driven low or released acts as an open-drain line.
+driven low or released acts as an open-drain line. `release` on an `OUT`
+pin halts with `ILL`.
 
 
 ## Compare units
@@ -155,7 +156,10 @@ The host port is an SPI target on `LOAD_CS_N` (`ui[0]`), `LOAD_SCK`
 1. SPI mode 0: the host samples `LOAD_MISO` and the chip samples `LOAD_MOSI`
    on the rising edge of `LOAD_SCK`. Bytes are MSB first.
 2. Each `LOAD_SCK` high time and low time is at least 4 cycles. At 60 MHz,
-   `LOAD_SCK` is at most 7.5 MHz.
+   `LOAD_SCK` is at most 7.5 MHz. `LOAD_CS_N` falls at least 4 cycles
+   before the first rising edge of `LOAD_SCK`, rises at least 4 cycles
+   after the last falling edge, and stays high for at least 4 cycles
+   between frames.
 3. `LOAD_CS_N` low starts a frame. The first byte is the command. A frame
    ends when `LOAD_CS_N` goes high. A partial byte at the end is discarded.
 4. `LOAD_MISO` is 0 outside a frame and during the command and address
