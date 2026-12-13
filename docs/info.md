@@ -7,9 +7,9 @@ You can also include images in this folder and reference them in the markdown. E
 512 kb in size, and the combined size of all images must be less than 1 MB.
 -->
 
-**Status:** this page describes the planned design and pin plan v0. The RTL in
-`src/` is still the Tiny Tapeout template. The pin plan can change until the
-RTL lands.
+**Status:** the ISA v0 engine RTL is in `src/`. The host tools and the
+UART, SPI, and I2C programs are not in this repository yet. The instruction
+set is in `docs/isa.md`.
 
 ## How it works
 
@@ -37,20 +37,32 @@ Pin groups:
 | Outputs | `OUT0` to `OUT5` | Driven protocol outputs, for example UART TX, SPI SCK, MOSI, and CS. |
 | Bidirectional | `IO0` to `IO7` | Pins with program-controlled direction, for example I2C SDA and SCL as open-drain lines. |
 
-The design runs from a 60 MHz clock.
+The design runs from a 60 MHz clock. One engine runs a program from a
+512 x 16 SRAM (IHP `RM_IHPSG13_1P_512x16_c2_bm_bist`). Each output pin has a
+compare unit that changes the pin at a set cycle. Each input pin has a
+capture unit that records the cycle of an edge. Inputs go through a
+2-flip-flop synchronizer.
+
+Timing sign-off is at the typical corner (1.2 V, 25 C). At the slow corner
+(1.08 V, 125 C), the path from the SRAM read to the instruction decode does
+not meet 60 MHz. The instruction set counts clock cycles, so the chip also
+runs at a lower clock: assemble the programs for that clock.
 
 ## How to test
 
 1. Hold `RUN` low.
-2. Write a program into the chip through the program-load SPI port. The RP2040
-   on the Tiny Tapeout demo board can act as the SPI host.
+2. Write a program into the chip through the program-load SPI port (SPI
+   mode 0, at most 7.5 MHz, command `0x02` WRITE). The RP2040 on the Tiny
+   Tapeout demo board can act as the SPI host. `docs/isa.md`, "Host port",
+   gives every command.
 3. Connect the protocol pins to the target device, for example a USB-UART
    adapter on `OUT0` and `IN0`.
 4. Set `RUN` high. The engine runs the program.
 5. Check the traffic on the target device or with a logic analyzer.
+6. Read the engine flags and the program counter with command `0x05` STATUS.
 
-The host tools, the program format, and example programs for UART, SPI, and
-I2C are not written yet. This section changes when they land.
+The assembler and the example programs for UART, SPI, and I2C are not
+written yet. This section changes when they land.
 
 ## External hardware
 

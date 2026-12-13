@@ -17,11 +17,23 @@ module tb ();
   reg clk;
   reg rst_n;
   reg ena;
-  reg [7:0] ui_in;
-  reg [7:0] uio_in;
+
   wire [7:0] uo_out;
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
+
+  // Host port (SPI) and RUN, as separate signals for the bus models.
+  reg spi_cs;
+  reg spi_sclk;
+  reg spi_mosi;
+  reg run;
+  reg [3:0] in_pins;
+  wire spi_miso = uo_out[0];
+  wire [7:0] ui_in = {in_pins, run, spi_mosi, spi_sclk, spi_cs};
+
+  // IO pads: the pad level is the chip's level when uio_oe is 1, else io_ext.
+  reg [7:0] io_ext;
+  wire [7:0] uio_in = (uio_oe & uio_out) | (~uio_oe & io_ext);
 
   // Replace tt_um_example with your module name:
   tt_um_rylanmalarchick_protoemu user_project (
