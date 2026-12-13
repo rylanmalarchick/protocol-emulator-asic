@@ -1,14 +1,20 @@
-# Formal proof of the assertions in the top module (`ifdef FORMAL blocks).
+# Top-level properties (src/project.v, `ifdef FORMAL): synchronizer depth,
+# output mapping, STATUS, LOAD_MISO idle, memory ownership. The memory is
+# the behavioral model (PE_MEM_BEHAV).
 [options]
 mode prove
-depth 20
+depth 6
 
 [engines]
 smtbmc boolector
 
 [script]
-read -formal project.v
+read -formal -DPE_MEM_BEHAV pe_mem.v pe_fifo4.v pe_host.v pe_core.v project.v
 prep -top tt_um_rylanmalarchick_protoemu
 
 [files]
+../src/pe_mem.v
+../src/pe_fifo4.v
+../src/pe_host.v
+../src/pe_core.v
 ../src/project.v
