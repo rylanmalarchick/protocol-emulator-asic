@@ -104,3 +104,23 @@ async def test_run_start_latency(dut):
     await ClockCycles(dut.clk, 12)
     tr.stop()
     assert tr.edges(0) == [(r + 2 + 2 + 1, 1)]
+
+
+@cocotb.test()
+async def test_pop_takes_only_sent_words(dut):
+    """A POP frame for n words takes n words from the FIFO to the host. The
+    port takes a word only after the host has clocked its high byte."""
+    chip = Chip(dut)
+    await chip.start()
+    prog = isa.li(1, 0x1111) + isa.li(2, 0x2222) + isa.li(3, 0x3333) + \
+        [isa.push(1), isa.push(2), isa.push(3), isa.halt()]
+    await chip.load(prog)
+    await chip.run_until_halt()
+    assert (await chip.status())["FOUT"] == 3
+    assert await chip.pop(1) == [0x1111]
+    assert (await chip.status())["FOUT"] == 2
+    # A frame that ends after the dummy byte takes no word.
+    await chip.frame([0x11, 0x00])
+    assert (await chip.status())["FOUT"] == 2
+    assert await chip.pop(2) == [0x2222, 0x3333]
+    assert (await chip.status())["FOUT"] == 0
