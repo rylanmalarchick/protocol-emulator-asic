@@ -1,5 +1,9 @@
 name = "protoemu"
-defaultTargets = ["ProtoEmu"]
+defaultTargets = ["ProtoEmu", "protoemu-sim"]
 
 [[lean_lib]]
 name = "ProtoEmu"
+
+[[lean_exe]]
+name = "protoemu-sim"
+root = "Sim"
