@@ -378,3 +378,115 @@ async def test_i2c_timeout(dut):
     dut.i2c_scl_o.value = 1
     assert_clean(st)
     assert got == [0x0400]
+
+
+# ---------------------------------------------------------------- auto-baud
+
+
+class LineRec:
+    """Row k: the RX level that the edge k samples (bus cycle k - 1), and the
+    TX level during cycle k."""
+
+    def __init__(self, dut):
+        self.dut = dut
+        self.rows = []
+        self.task = cocotb.start_soon(self._rec())
+
+    async def _rec(self):
+        while True:
+            await RisingEdge(self.dut.clk)
+            rx = int(self.dut.peer_rx.value)
+            await ReadOnly()
+            self.rows.append((rx, int(self.dut.uart_tx.value)))
+
+    def stop(self):
+        self.task.cancel()
+
+    def falls(self, idx):
+        return [k for k in range(1, len(self.rows))
+                if self.rows[k - 1][idx] == 1 and self.rows[k][idx] == 0]
+
+    def edges(self, idx):
+        return [(k, self.rows[k][idx]) for k in range(1, len(self.rows))
+                if self.rows[k - 1][idx] != self.rows[k][idx]]
+
+
+async def autobaud_case(dut, baud, reply=(0xA3, 0x00, 0xFF), glitch=False):
+    chip = await setup(dut, fw.autobaud())
+    src = UartSource(dut.peer_rx, baud=baud, bits=8)
+    await chip.push(list(reply) + [0x100])
+    rec = LineRec(dut)
+    await chip.set_run(1)
+    await ClockCycles(dut.clk, 100)
+    if glitch:
+        # One falling edge, then nothing: the program waits for a new sync.
+        dut.peer_rx.value = 0
+        await ClockCycles(dut.clk, 20)
+        dut.peer_rx.value = 1
+        await ClockCycles(dut.clk, fw.AB_EDGE_TIMEOUT + 500)
+    sink = UartSink(dut.uart_tx, baud=baud, bits=8)
+    await src.write(bytes([0x55]))
+    st = await wait_halt(chip, max_polls=2000)
+    rec.stop()
+    assert_clean(st)
+    assert st["M"] == 0, st
+    assert list(await sink.read(len(reply))) == list(reply)
+    [d] = await chip.pop(1)
+
+    # d = t4 - t0 from the five falling edges of the sync byte, exactly.
+    falls = rec.falls(0)[-5:]
+    assert d == falls[4] - falls[0], (d, falls)
+    t0 = falls[0] - 1                       # bus cycle of the start edge
+    # Reply: start bit at floor(t0 + 10 * d / 8), then edges at
+    # s + floor(k * d / 8) for the bit boundaries of the frames.
+    want, prev = [], 1
+    for k, lv in enumerate(uart_levels(reply)):
+        if lv != prev:
+            want.append((t0 + (80 * d + 8 * k * d) // 64, lv))
+        prev = lv
+    # The pad idles high (pull-up while released), so every TX edge is a
+    # frame edge.
+    got = rec.edges(1)
+    assert got == want, (got[:6], want[:6])
+    return d
+
+
+@cocotb.test()
+async def test_autobaud_115200(dut):
+    await autobaud_case(dut, 115200)
+
+
+@cocotb.test()
+async def test_autobaud_9600(dut):
+    await autobaud_case(dut, 9600, reply=(0x5A,))
+
+
+@cocotb.test()
+async def test_autobaud_1m_odd(dut):
+    """A rate that is not a whole number of cycles per bit: 60e6 / 1.03e6."""
+    await autobaud_case(dut, 1.03e6)
+
+
+@cocotb.test()
+async def test_autobaud_fast(dut):
+    """About 14 cycles per bit, near AB_MIN_PERIOD."""
+    await autobaud_case(dut, fw.CLK_HZ / 14)
+
+
+@cocotb.test()
+async def test_autobaud_glitch(dut):
+    """A lone falling edge times out. The next sync byte works."""
+    await autobaud_case(dut, 115200, glitch=True)
+
+
+@cocotb.test()
+async def test_autobaud_below_min(dut):
+    """About 11 cycles per bit, below AB_MIN_PERIOD: the start bit is late."""
+    chip = await setup(dut, fw.autobaud())
+    src = UartSource(dut.peer_rx, baud=fw.CLK_HZ / 11, bits=8)
+    await chip.push([0x00, 0x100])
+    await chip.set_run(1)
+    await ClockCycles(dut.clk, 100)
+    await src.write(bytes([0x55]))
+    st = await wait_halt(chip)
+    assert st["LATE"] == 1 and st["ILL"] == 0, st
