@@ -334,8 +334,37 @@ target, I2C controller, I2C target with clock stretching, auto-baud.
 
 Every instruction needs an encoding, a cycle count, and a cocotb test
 (`AGENTS.md`, "ISA contract"). This document gives the encoding and the cycle
-count. No v0 RTL exists yet, so no instruction has a cocotb test. Each test
-lands with the RTL for its instruction.
+count. The table gives the cocotb tests for each instruction. `test_isa`,
+`test_timing`, and `test_host` are files in `test/`.
+
+| Instruction | Tests |
+|---|---|
+| `NOP` | `test_isa.test_cycles_one`, `test_host.test_status_pc_and_halt` |
+| `HALT` | `test_timing.test_halt_waits_for_pending`, `test_host.test_status_pc_and_halt` |
+| `TNOW` | `test_isa.test_cycles_one` (cycle count only) |
+| `TCAP` | `test_isa.test_cycles_one`, `test_timing.test_dlyr_dlyp_tcap` |
+| `CLRF` | `test_isa.test_cycles_one` (cycle count only) |
+| `ABRT` | `test_isa.test_cycles_one`, `test_timing.test_waite_abort` |
+| `ARM` | `test_isa.test_cycles_one`, `test_timing.test_missed_edge`, `test_timing.test_edge_in_take_cycle` |
+| `WAITT` | `test_timing.test_waitt` |
+| `LDP`, `DLYP` | `test_isa.test_cycles_one`, `test_timing.test_fraction`, `test_timing.test_dlyr_dlyp_tcap` |
+| `DLY` | `test_isa.test_cycles_one`, `test_timing.test_pin_timed` |
+| `DLYR` | `test_isa.test_cycles_one`, `test_timing.test_dlyr_dlyp_tcap` |
+| `PIN` | `test_timing.test_pin_timed`, `test_pin_late_boundary`, `test_compare_stall`, `test_same_fire_cycle`, `test_toggle_release` |
+| `PUT` | `test_timing.test_put` |
+| `GET` | `test_timing.test_get_timed`, `test_timing.test_get_immediate_and_late` |
+| `WAITE` | `test_timing.test_waite_live_edge`, `test_waite_seen_before`, `test_waite_timeout`, `test_waite_abort` |
+| `LDI`, `ADDI` | `test_isa.test_cycles_one`, `test_isa.test_ldi_addi_alu` |
+| `ALU` | `test_isa.test_ldi_addi_alu`, `test_isa.test_shifts_r0` |
+| `BZ`, `BNZ`, `BF`, `DJNZ` | `test_isa.test_cycles_one`, `test_cycles_two`, `test_branches`, `test_branch_backward_wrap`, `test_bf_fifo_empty` |
+| `JMP` | `test_isa.test_cycles_two`, `test_isa.test_branches` |
+| `LDM`, `STM` | `test_isa.test_cycles_two`, `test_isa.test_ldm_stm` |
+| `PULL` | `test_isa.test_cycles_pull`, `test_timing.test_pull_stall`, `test_host.test_fifo_push_pop` |
+| `PUSH` | `test_isa.test_push_overflow`, `test_host.test_fifo_push_pop` |
+| Illegal encodings | `test_isa.test_illegal`, `test_isa.test_legal_neighbors` |
+
+The tests for `TNOW` and `CLRF` check the cycle count only. The firmware tests
+in `test/test_fw.py` use `TNOW`. No test checks the effect of `CLRF`.
 
 ## Not in v0
 
