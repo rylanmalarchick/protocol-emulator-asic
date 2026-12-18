@@ -7,9 +7,9 @@ You can also include images in this folder and reference them in the markdown. E
 512 kb in size, and the combined size of all images must be less than 1 MB.
 -->
 
-**Status:** the ISA v0 engine RTL is in `src/`. The host tools and the
-UART, SPI, and I2C programs are not in this repository yet. The instruction
-set is in `docs/isa.md`.
+**Status:** the ISA v0 engine RTL is in `src/`. The UART, SPI, and I2C
+programs are in `sw/protoemu/firmware.py`. The instruction set is in
+`docs/isa.md`.
 
 ## How it works
 
@@ -48,6 +48,26 @@ Timing sign-off is at the typical corner (1.2 V, 25 C). At the slow corner
 not meet 60 MHz. The instruction set counts clock cycles, so the chip also
 runs at a lower clock: assemble the programs for that clock.
 
+### Firmware
+
+`sw/protoemu/firmware.py` builds each program for a given clock and bit
+rate. The host sends data and commands through the FIFO from the host
+(`PUSH`) and reads results from the FIFO to the host (`POP`).
+
+| Program | Pins | Rates tested in simulation |
+|---|---|---|
+| UART TX, 8N1 | TX = `IO3` | 115200 baud |
+| UART RX, 8N1 | RX = `IN0` | 115200 baud, sender 3 percent fast or slow |
+| SPI controller, mode 0 | SCK = `OUT1`, MOSI = `OUT2`, CS_N = `IO2`, MISO = `IN1` | 1 MHz, 3 MHz |
+| I2C controller, clock stretching | SDA = `IO0`, SCL = `IO1` | 100 kHz, 400 kHz |
+
+A line that idles high (UART TX, CS_N, SDA, SCL) is on an `IO` pin. The
+chip releases every `IO` pin after reset, so an external pull-up holds the
+line high until the program starts.
+
+The FIFO to the host holds 4 words. The host must keep at most 4 result
+words outstanding, or the chip drops a result and sets `OVF`.
+
 ## How to test
 
 1. Hold `RUN` low.
@@ -56,13 +76,13 @@ runs at a lower clock: assemble the programs for that clock.
    Tapeout demo board can act as the SPI host. `docs/isa.md`, "Host port",
    gives every command.
 3. Connect the protocol pins to the target device, for example a USB-UART
-   adapter on `OUT0` and `IN0`.
+   adapter on `IO3` (TX) and `IN0` (RX), with a pull-up on `IO3`.
 4. Set `RUN` high. The engine runs the program.
 5. Check the traffic on the target device or with a logic analyzer.
 6. Read the engine flags and the program counter with command `0x05` STATUS.
 
-The assembler and the example programs for UART, SPI, and I2C are not
-written yet. This section changes when they land.
+`test/test_fw.py` runs each program in simulation against independent
+peer models (cocotbext-uart, cocotbext-spi, cocotbext-i2c).
 
 ## External hardware
 

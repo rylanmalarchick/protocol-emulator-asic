@@ -29,11 +29,35 @@ module tb ();
   reg run;
   reg [3:0] in_pins;
   wire spi_miso = uo_out[0];
-  wire [7:0] ui_in = {in_pins, run, spi_mosi, spi_sclk, spi_cs};
+
+  // Peer models for the firmware tests (test_fw.py). Each one idles at 1,
+  // so the other tests see no change.
+  reg peer_rx;                // UART line into IN0
+  reg fw_miso;                // SPI target MISO into IN1
+  reg i2c_sda_o, i2c_scl_o;   // I2C target: 0 pulls the line low, 1 releases
+  initial begin
+    peer_rx = 1'b1;
+    fw_miso = 1'b1;
+    i2c_sda_o = 1'b1;
+    i2c_scl_o = 1'b1;
+  end
+  wire [3:0] in_bus = in_pins & {2'b11, fw_miso, peer_rx};
+  wire [7:0] ui_in = {in_bus, run, spi_mosi, spi_sclk, spi_cs};
 
   // IO pads: the pad level is the chip's level when uio_oe is 1, else io_ext.
+  // IO0 and IO1 are also wired-AND with the I2C target (pull-up when both
+  // release).
   reg [7:0] io_ext;
-  wire [7:0] uio_in = (uio_oe & uio_out) | (~uio_oe & io_ext);
+  wire [7:0] uio_in = ((uio_oe & uio_out) | (~uio_oe & io_ext))
+                      & {6'b111111, i2c_scl_o, i2c_sda_o};
+
+  // Firmware lines (sw/protoemu/firmware.py).
+  wire uart_tx = uio_in[3];
+  wire fw_sclk = uo_out[3];
+  wire fw_mosi = uo_out[4];
+  wire fw_cs = uio_in[2];
+  wire i2c_sda = uio_in[0];
+  wire i2c_scl = uio_in[1];
 
   // Replace tt_um_example with your module name:
   tt_um_rylanmalarchick_protoemu user_project (
