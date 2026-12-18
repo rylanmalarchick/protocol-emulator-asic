@@ -72,6 +72,7 @@ module pe_host (
   reg  [8:0]  addr;
   reg  [7:0]  hi;        // high byte of a word in transit
   reg  [15:0] word;      // word being sent to the host
+  reg         pk_ok;     // POP: word is a FIFO word, not yet taken
   reg         rd_req;    // a read request goes to the memory this cycle
   reg         rd_pend;   // read data (or 0) arrives this cycle
   reg         rd_ok;     // the memory did the read
@@ -87,6 +88,16 @@ module pe_host (
 `ifdef FORMAL
   // LOAD_MISO is 0 outside a frame (docs/isa.md, "Host port", rule 4).
   always @(*) if (cs_n) chk_miso_idle: assert (!miso);
+
+  // POP takes a word from the FIFO only when the host has clocked the high
+  // byte of that word, in the same frame (docs/isa.md, "Host port", POP).
+  reg f_pv = 1'b0;
+  always @(posedge clk) begin
+    f_pv <= 1'b1;
+    if (f_pv && fout_pop)
+      chk_pop: assert ($past(rst_n && !cs_n && byte_done && cmd == CMD_POP
+                             && nbyte != 3'd0 && !odd && pk_ok));
+  end
 `endif
 
   always @(posedge clk) begin
@@ -97,6 +108,7 @@ module pe_host (
       cmd       <= 8'd0;
       nbyte     <= 3'd0;
       odd       <= 1'b0;
+      pk_ok     <= 1'b0;
       addr      <= 9'd0;
       hi        <= 8'd0;
       word      <= 16'd0;
@@ -126,6 +138,7 @@ module pe_host (
         sh_out <= 8'd0;
         nbyte  <= 3'd0;
         odd    <= 1'b0;
+        pk_ok  <= 1'b0;
       end else if (sck_up) begin
         bitn  <= bitn + 3'd1;
         sh_in <= b[6:0];
@@ -184,12 +197,18 @@ module pe_host (
                 end
               end
               CMD_POP: begin
-                if (odd) begin             // bytes 1, 3, ...: take a word
-                  sh_out   <= fout_head[15:8];
-                  word     <= fout_head;
-                  fout_pop <= ~fout_empty;
+                // Bytes 1, 3, ...: copy the head word and send its high
+                // byte. Bytes 2, 4, ...: the host has the high byte, so take
+                // the word from the FIFO and send the low byte. A frame that
+                // ends before that leaves the word in the FIFO.
+                if (odd) begin
+                  sh_out <= fout_head[15:8];
+                  word   <= fout_head;
+                  pk_ok  <= ~fout_empty;
                 end else begin
-                  sh_out <= word[7:0];
+                  sh_out   <= word[7:0];
+                  fout_pop <= pk_ok;
+                  pk_ok    <= 1'b0;
                 end
               end
               default: ;

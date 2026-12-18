@@ -172,7 +172,7 @@ The host port is an SPI target on `LOAD_CS_N` (`ui[0]`), `LOAD_SCK`
 | `0x03` READ | `a_hi`, `a_lo`, 1 dummy byte | 2 bytes per word, after the dummy byte | Read words from memory from word address `a`. The address increments after each word. Returns 0 while the engine runs. |
 | `0x05` STATUS | none | 4 bytes | Byte 0: `RUNNING`, `HALTED`, `ILL`, `LATE`, `OVF`, `M`, `E`, `A` (bit 7 to bit 0). Byte 1: bits 7..5 words in the FIFO from the host, bits 4..2 words in the FIFO to the host, bits 1..0 are 0. Bytes 2 and 3: `pc`, zero-extended to 16 bits. |
 | `0x10` PUSH | 2 bytes per word | none | Put each word into the FIFO from the host. A word that arrives when the FIFO is full is dropped. |
-| `0x11` POP | 1 dummy byte | 2 bytes per word, after the dummy byte | Take words from the FIFO to the host. If the FIFO is empty, the word is 0 and the FIFO does not change. |
+| `0x11` POP | 1 dummy byte | 2 bytes per word, after the dummy byte | Take words from the FIFO to the host. The port takes a word from the FIFO when the host has clocked its high byte. A frame that ends before that leaves the word in the FIFO. If the FIFO is empty, the word is 0 and the FIFO does not change. |
 
 Any other command byte: the port ignores the rest of the frame.
 
