@@ -1,4 +1,5 @@
-"""ISA v0 firmware: UART TX, UART RX, SPI controller, I2C controller.
+"""ISA v0 firmware: UART TX, UART RX, SPI controller, I2C controller,
+auto-baud UART.
 
 Each function returns the program as a list of 16-bit words, for address 0.
 The host talks to a program through the two FIFOs (docs/isa.md, "Host port").
@@ -13,6 +14,7 @@ program starts. OUT pins are low after reset.
 | uart_rx | RX = IN0 |
 | spi_ctrl | SCK = OUT1, MOSI = OUT2, CS_N = IO2, MISO = IN1 |
 | i2c_ctrl | SDA = IO0, SCL = IO1, open drain |
+| autobaud | RX = IN0, TX = IO3 |
 
 Host words for each program are in its docstring.
 
@@ -310,4 +312,71 @@ def i2c_ctrl(scl_hz, clk_hz=CLK_HZ):
     p.label("tmo")
     p.emit(isa.pin(scl, RELEASE), isa.pin(sda, RELEASE))
     p.emit(isa.li(2, 0x0400), isa.push(2), isa.halt())
+    return p.words()
+
+
+# Auto-baud bit period range, in cycles. AB_MAX_PERIOD: 8 periods must fit
+# in a 16-bit timestamp difference.
+# AB_MIN_PERIOD: the last sync edge e4 reaches the engine at e4 + S, so its
+# WAITE ends at e4 + 3. Then BF, DJNZ, ARM, ALU, PUSH, LDI, ALU, LDI, ALU,
+# LDI, ALU, LDP, TCAP, DLYP, DLYP, BF (taken, 2), PULL, ALU, ALU, BNZ, LDI:
+# the start bit PIN issues at e4 + 25 and needs floor(T) >= e4 + 26, with
+# T = e4 + 2 * P0. So P0 >= 13. The bit loop needs P0 >= 3 and the stop to
+# start path P0 >= 9.
+AB_MAX_PERIOD = 8191
+AB_MIN_PERIOD = 13
+AB_EDGE_TIMEOUT = 20000   # cycles from one sync edge to the next, at most
+
+
+def autobaud():
+    """Auto-baud UART: measure the bit period from a 0x55 sync byte on IN0,
+    then send UART 8N1 on IO3 at the measured period.
+
+    The sync byte 0x55 has falling edges at s, s + 2p, s + 4p, s + 6p, and
+    s + 8p (start bit, then bits 1, 3, 5, 7). The program takes the five
+    timestamps and sets P0 = (t4 - t0) / 8 in 16.8 fixed point. This is
+    exact: (t4 - t0) / 8 has 3 fraction bits.
+
+    The program pushes d = t4 - t0 (8 bit periods) to the host. Then it
+    sends the host words as in uart_tx: 0x00dd sends byte dd, a word with
+    bit 8 set ends the program. The first start bit begins at t0 + 10 * P0,
+    the end of the sync byte's stop bit, if a host word is in the FIFO then.
+
+    If the next falling edge does not come within AB_EDGE_TIMEOUT cycles,
+    the program waits for a new sync byte. Bit periods from AB_MIN_PERIOD
+    to AB_MAX_PERIOD cycles work.
+    """
+    p = Prog()
+    rx, tx = UART_RX_PIN, UART_TX_PIN
+    p.emit(isa.li(6, isa.cfg(rx, FALL)), isa.li(5, AB_EDGE_TIMEOUT), isa.li(7, 0x0100))
+    p.emit(isa.pin(tx, HIGH), isa.arm(6))       # idle high, capture falls
+    p.label("sync")
+    p.emit(isa.tnow(), isa.dly(4000), isa.waite(1, rx))
+    p.bf(C_NE, "sync")                          # timeout: wait again
+    p.emit(isa.ldi(3, 4))
+    p.label("edge")
+    p.emit(isa.tcap(), isa.dlyr(5), isa.waite(2, rx))
+    p.bf(C_NE, "sync")                          # lost sync: start again
+    p.djnz(3, "edge")
+    p.emit(isa.arm(0))                          # IN0 capture off
+    p.emit(isa.alu(2, 1, isa.SUB), isa.push(2))  # r2 = d = t4 - t0
+    p.emit(isa.ldi(4, 7), isa.alu(4, 2, isa.AND))   # r4 = d & 7
+    p.emit(isa.ldi(3, 5), isa.alu(4, 3, SHL))       # fraction = (d & 7) << 5
+    p.emit(isa.ldi(3, 3), isa.alu(2, 3, SHR))       # integer = d >> 3
+    p.emit(isa.ldp(0, 2, 4))
+    p.emit(isa.tcap(), isa.dlyp(0), isa.dlyp(0))    # T = t4 + 2 * P0
+    p.bf(C_NFE, "next")
+    p.jmp("idle")
+    _fetch(p)
+    p.emit(isa.alu(2, 1, MOV), isa.alu(2, 7, AND))
+    p.bnz(2, "done")
+    p.emit(isa.ldi(3, 8))
+    p.emit(isa.pin(tx, LOW, at=True, d=True))   # start bit
+    p.label("bit")
+    p.emit(isa.put(1, tx, at=True, d=True))     # data, LSB first
+    p.djnz(3, "bit")
+    p.emit(isa.pin(tx, HIGH, at=True, d=True))  # stop bit
+    _loop(p)
+    p.label("done")
+    p.emit(isa.waitt(), isa.halt())
     return p.words()

@@ -66,3 +66,9 @@ def test_spi_rejects_fast_sck():
     firmware.spi_ctrl(firmware.CLK_HZ / (2 * firmware.SPI_MIN_HALF))
     with pytest.raises(ValueError):
         firmware.spi_ctrl(firmware.CLK_HZ / (2 * (firmware.SPI_MIN_HALF - 1)))
+
+
+def test_autobaud_builds():
+    words = firmware.autobaud()
+    assert 0 < len(words) <= 512
+    assert all(0 <= w < 1 << 16 for w in words)
