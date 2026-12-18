@@ -5,6 +5,8 @@ cd test
 make clean >/dev/null
 PATH="$HOME/.venvs/stable/bin:/usr/bin:$PATH" make
 cd ..
+# Reference model, assembler, deadline checker, and firmware builder (pytest).
+(cd sw && "$HOME/.venvs/stable/bin/python" -m pytest -q)
 # Formal proofs with SymbiYosys (OSS CAD Suite on PATH).
 make -C formal
 # Lean ISA model. lake build passes with sorry, so fail on it here.
