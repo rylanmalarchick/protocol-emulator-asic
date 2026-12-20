@@ -129,12 +129,12 @@ module pe_core (
   wire [8:0]  br_tgt   = pc + 9'd1 + {ir[7], ir[7:0]};
 
   // ---------------------------------------------------------------- units
-  // compare units (state lives in g_cmp)
+  // compare units (pe_cmp, one per output pin)
   wire [13:0] c_pend;
   wire [13:0] c_lvl;
   wire [13:0] c_oe;
 
-  // capture units (state lives in g_cap)
+  // capture units (pe_cap, one per input pin)
   reg  [11:0]  in_q;
   wire [11:0]  k_en, k_seen, k_hit;
   wire [191:0] k_ts_f;                 // 12 x 16 timestamps
@@ -461,63 +461,17 @@ module pe_core (
   // ---------------------------------------------------------------- compare units
   generate
     for (g = 0; g < 14; g = g + 1) begin : g_cmp
-      reg [15:0] due;                  // fire cycle - 1
-      reg [1:0]  act_r;
-      reg        pend, lvl, oe;
-      wire ld   = c_ld & (c_i == g);
-      wire fire = pend & (due == now);
-      wire [1:0] act = (ld & c_now) ? c_a : act_r;
-      always @(posedge clk) begin
-        if (!rst_n || start) begin
-          pend <= 1'b0; due <= 16'd0; act_r <= 2'd0; lvl <= 1'b0; oe <= 1'b0;
-        end else if (!run) begin
-          pend <= 1'b0;
-        end else begin
-          if ((ld & c_now) | fire) begin
-            case (act)
-              2'b00: begin lvl <= 1'b0; oe <= 1'b1; end
-              2'b01: begin lvl <= 1'b1; oe <= 1'b1; end
-              2'b10: oe <= 1'b0;
-              default: begin lvl <= ~lvl; oe <= 1'b1; end
-            endcase
-          end
-          if (fire) pend <= 1'b0;
-          if (ld & ~c_now) begin
-            pend  <= 1'b1;
-            due   <= ti - 16'd1;
-            act_r <= c_a;
-          end
-        end
-      end
-      assign c_pend[g] = pend;
-      assign c_lvl[g]  = lvl;
-      assign c_oe[g]   = oe;
+      wire ld = c_ld & (c_i == g);
+      pe_cmp u_cmp (
+        .clk(clk), .rst_n(rst_n), .start(start), .run(run),
+        .ld(ld), .ld_now(c_now), .act_in(c_a), .ti(ti), .now(now),
+        .pend(c_pend[g]), .lvl(c_lvl[g]), .oe(c_oe[g])
+      );
 `ifdef FORMAL
-      // Compare unit rules (docs/isa.md, "Compare units").
+      // A load happens only to a unit with no pending action.
       always @(posedge clk) begin
-        if (f_past && $past(rst_n) && $past(run) && !$past(start)) begin
-          if ($past((ld & c_now) | fire)) begin
-            case ($past(act))
-              2'b00: assert (!lvl && oe);
-              2'b01: assert (lvl && oe);
-              2'b10: assert (!oe && lvl == $past(lvl));
-              default: assert (lvl == !$past(lvl) && oe);
-            endcase
-          end else begin
-            assert (lvl == $past(lvl) && oe == $past(oe));
-          end
-          // A deferred load fires at floor(T): due = floor(T) - 1.
-          if ($past(ld & ~c_now))
-            assert (pend && due == $past(ti) - 16'd1 && act_r == $past(c_a));
-          // A pending action stays until NOW = due.
-          if ($past(pend & ~fire))
-            assert (pend && due == $past(due) && act_r == $past(act_r));
-          if ($past(fire & ~ld))
-            assert (!pend);
-          // A load happens only to a unit with no pending action.
-          if ($past(ld))
-            assert (!$past(pend));
-        end
+        if (f_past && $past(rst_n) && $past(run) && !$past(start) && $past(ld))
+          assert (!$past(c_pend[g]));
       end
 `endif
     end
@@ -529,54 +483,13 @@ module pe_core (
   // ---------------------------------------------------------------- capture units
   generate
     for (g = 0; g < 12; g = g + 1) begin : g_cap
-      reg        en, seen;
-      reg [1:0]  mode;
-      reg [15:0] ts;
-      wire arm  = k_arm & (k_i == g);
-      wire take = k_take & (k_i == g);
-      wire hit  = en & ((mode == 2'd0) ? rise[g] :
-                        (mode == 2'd1) ? fall[g] : (rise[g] | fall[g]));
-      always @(posedge clk) begin
-        if (!rst_n || start) begin
-          en <= 1'b0; seen <= 1'b0; mode <= 2'd0; ts <= 16'd0;
-        end else if (arm) begin
-          en <= rx[6]; mode <= rx[5:4]; seen <= 1'b0;
-        end else if (hit & ~(take & k_live)) begin
-          if (!seen || take) begin     // rule 2, or rule 6
-            seen <= 1'b1;
-            ts   <= ts_now;
-          end
-        end else if (take) begin       // rule 4
-          seen <= 1'b0;
-        end
-      end
-      assign k_en[g]   = en;
-      assign k_seen[g] = seen;
-      assign k_hit[g]  = hit;
-      assign k_ts_f[g * 16 +: 16] = ts;
-`ifdef FORMAL
-      // Capture unit rules 1 to 6 (docs/isa.md, "Capture units").
-      always @(posedge clk) begin
-        if (f_past && $past(rst_n) && !$past(start)) begin
-          if ($past(arm)) begin
-            assert (en == $past(rx[6]) && mode == $past(rx[5:4]) && !seen);
-          end else begin
-            if ($past(hit & ~seen & ~take))
-              assert (seen && ts == $past(ts_now));
-            if ($past(hit & seen & ~take))
-              assert (seen && ts == $past(ts));
-            if ($past(take & ~hit))
-              assert (!seen && en == $past(en) && mode == $past(mode));
-            if ($past(take & ~seen))
-              assert (!seen);
-            if ($past(take & seen & hit))
-              assert (seen && ts == $past(ts_now));
-            if ($past(~hit & ~take))
-              assert (seen == $past(seen) && ts == $past(ts));
-          end
-        end
-      end
-`endif
+      pe_cap u_cap (
+        .clk(clk), .rst_n(rst_n), .start(start),
+        .arm(k_arm & (k_i == g)), .take(k_take & (k_i == g)), .live(k_live),
+        .cfg_en(rx[6]), .cfg_mode(rx[5:4]),
+        .rise(rise[g]), .fall(fall[g]), .ts_now(ts_now),
+        .en(k_en[g]), .seen(k_seen[g]), .hit(k_hit[g]), .ts(k_ts_f[g * 16 +: 16])
+      );
     end
   endgenerate
 
