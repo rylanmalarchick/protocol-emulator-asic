@@ -60,6 +60,12 @@ rate. The host sends data and commands through the FIFO from the host
 | UART RX, 8N1 | RX = `IN0` | 115200 baud, sender 3 percent fast or slow |
 | SPI controller, mode 0 | SCK = `OUT1`, MOSI = `OUT2`, CS_N = `IO2`, MISO = `IN1` | 1 MHz, 3 MHz |
 | I2C controller, clock stretching | SDA = `IO0`, SCL = `IO1` | 100 kHz, 400 kHz |
+| Auto-baud UART | RX = `IN0`, TX = `IO3` | 9600, 115200, 1.03 M baud, 14 cycles per bit |
+
+Auto-baud measures the bit period from a 0x55 sync byte on RX. Then it
+sends the host bytes on TX at that period and pushes the measured value
+(8 bit periods, in cycles) to the host. Bit periods from 13 to 8191 cycles
+work: about 7.3 k baud to 4.6 M baud at 60 MHz.
 
 A line that idles high (UART TX, CS_N, SDA, SCL) is on an `IO` pin. The
 chip releases every `IO` pin after reset, so an external pull-up holds the
