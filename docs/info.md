@@ -67,6 +67,13 @@ sends the host bytes on TX at that period and pushes the measured value
 (8 bit periods, in cycles) to the host. Bit periods from 13 to 8191 cycles
 work: about 7.3 k baud to 4.6 M baud at 60 MHz.
 
+The timing units have proofs at the gate level too. `scripts/gen-net.sh`
+converts the yosys netlists of the compare unit (`src/pe_cmp.v`) and the
+capture unit (`src/pe_cap.v`) to Lean. For all 16-bit values, Lean proves that
+a timed pin action fires in cycle `floor(T)` and that a capture unit keeps
+the timestamp of the first edge after `ARM`. `scripts/net-cosim.py` checks
+the generated models against iverilog on the RTL.
+
 A line that idles high (UART TX, CS_N, SDA, SCL) is on an `IO` pin. The
 chip releases every `IO` pin after reset, so an external pull-up holds the
 line high until the program starts.
