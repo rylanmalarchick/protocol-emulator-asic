@@ -32,7 +32,11 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Build the Lean model simulator
-        run: cd lean && lake build protoemu-sim
+        run: cd lean && lake build protoemu-sim protoemu-netsim
+
+      # The generated netlist models of pe_cmp and pe_cap against iverilog.
+      - name: Co-simulate the netlist models with the RTL
+        run: python scripts/net-cosim.py 3000 1
 
       - name: Run reference model and firmware tests
         run: |
