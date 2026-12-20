@@ -67,6 +67,15 @@ sends the host bytes on TX at that period and pushes the measured value
 (8 bit periods, in cycles) to the host. Bit periods from 13 to 8191 cycles
 work: about 7.3 k baud to 4.6 M baud at 60 MHz.
 
+A Lean theorem (`autobaud_reply` in `lean/ProtoEmu/Isa/Autobaud.lean`)
+covers every rate in this range and every byte list. The program sends each
+byte as an 8N1 frame at bit period `d / 8`, where `d` is the measured span
+of 8 bit periods. Edge `k` of byte `j` comes at
+`e0 + floor((10 + 10 j + k) * d / 8)`, with `e0` the first sync edge. No pin
+action is late. The theorem is about the Lean ISA model. A cocotb test
+compares that model with the RTL in every cycle. That comparison is a
+simulation test, not a proof.
+
 A line that idles high (UART TX, CS_N, SDA, SCL) is on an `IO` pin. The
 chip releases every `IO` pin after reset, so an external pull-up holds the
 line high until the program starts.
