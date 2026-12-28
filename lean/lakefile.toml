@@ -1,5 +1,5 @@
 name = "protoemu"
-defaultTargets = ["ProtoEmu", "protoemu-sim"]
+defaultTargets = ["ProtoEmu", "protoemu-sim", "protoemu-netsim"]
 
 [[lean_lib]]
 name = "ProtoEmu"
@@ -7,3 +7,7 @@ name = "ProtoEmu"
 [[lean_exe]]
 name = "protoemu-sim"
 root = "Sim"
+
+[[lean_exe]]
+name = "protoemu-netsim"
+root = "NetSim"

@@ -17,6 +17,12 @@ jobs:
       - name: Run SymbiYosys jobs
         run: make -C formal
 
+      # The Lean netlist models must match the RTL that goes into the chip.
+      - name: Check the generated netlist models
+        run: |
+          scripts/gen-net.sh
+          git diff --exit-code lean/ProtoEmu/Net/PeCmp.lean lean/ProtoEmu/Net/PeCap.lean
+
       - name: Upload counterexample traces
         if: failure()
         uses: actions/upload-artifact@v7
