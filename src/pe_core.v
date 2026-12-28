@@ -571,8 +571,9 @@ module pe_core (
       end
       4'h2: if (ir[8:0] != 9'd0) s_ill = 1'b1;
       4'h3: if (ir[8] || ir[7] || (!ir[6] && ir[5:4] != 2'd0) || !f_outpin(f_p) ||
-                (ir[10:9] == 2'b10 && f_p <= 4'd5)) s_ill = 1'b1;
-      4'h4: if ((!ir[6] && ir[5:4] != 2'd0) || !f_outpin(f_p)) s_ill = 1'b1;
+                (ir[10:9] == 2'b10 && f_p <= 4'd5) || !owned[f_oidx(f_p)]) s_ill = 1'b1;
+      4'h4: if ((!ir[6] && ir[5:4] != 2'd0) || !f_outpin(f_p) || !owned[f_oidx(f_p)])
+              s_ill = 1'b1;
       4'h5: if ((!ir[6] && ir[5:4] != 2'd0) || !f_inpin(f_p)) s_ill = 1'b1;
       4'h6: if (ir[7:4] != 4'd0 || !f_inpin(f_p) || !k_en[f_iidx(f_p)]) s_ill = 1'b1;
       4'h8: if (ir[2:0] != 3'd0) s_ill = 1'b1;
