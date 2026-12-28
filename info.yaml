@@ -19,6 +19,8 @@ project:
   source_files:
     - "project.v"
     - "pe_core.v"
+    - "pe_cmp.v"
+    - "pe_cap.v"
     - "pe_host.v"
     - "pe_fifo4.v"
     - "pe_mem.v"

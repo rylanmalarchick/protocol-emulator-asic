@@ -8,7 +8,7 @@ TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
 # The SRAM blackbox stub (src/RM_IHPSG13_*.v) is for synthesis only. Both
 # simulations use the PDK model in models/ with FUNCTIONAL.
-PROJECT_SOURCES = project.v pe_core.v pe_host.v pe_fifo4.v pe_mem.v
+PROJECT_SOURCES = project.v pe_core.v pe_cmp.v pe_cap.v pe_host.v pe_fifo4.v pe_mem.v
 SRAM_MODELS = $(PWD)/models/RM_IHPSG13_1P_core_behavioral_bm_bist.v $(PWD)/models/RM_IHPSG13_1P_512x16_c2_bm_bist.v
 COMPILE_ARGS += -DFUNCTIONAL
 
