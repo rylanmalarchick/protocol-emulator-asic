@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set up local hardening (RTL to GDS) for this project. Versions match
-# TinyTapeout/tt-gds-action@ihp-cmos5l, the action that the CI gds job runs.
+# TinyTapeout/tt-gds-action@ttihp27a, the action that the CI gds job runs.
 #
 #   scripts/harden-setup.sh
 #
