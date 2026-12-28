@@ -63,6 +63,30 @@ def lef_tall_metal4_obs():
     return sorted(set(tall))
 
 
+def lef_short_metal4_obs():
+    """Master-frame (x0, y0, x1, y1) for short Metal4 OBS rects (height up to
+    50 um), from the LEF text. The 512x16 LEF has a keep-out bar at the
+    VDDARRAY! column break (y 39.085-45.205) across some supply corridors.
+    OpenROAD PSM (LibreLane 3.1.0) reports a stripe through it as a short to
+    the macro and then drops the stripe from the connectivity check, so the
+    column stripes stop at these bars.
+    """
+    if not os.path.isfile(LEF_PATH):
+        raise click.ClickException(f"SRAM LEF not found: {LEF_PATH}")
+    text = open(LEF_PATH, encoding="utf-8", errors="replace").read()
+    match = re.search(r"LAYER Metal4 SPACING.*?(?=\n\s*END)", text, re.S)
+    if match is None:
+        raise click.ClickException(f"{LEF_PATH}: no Metal4 OBS block")
+    short = []
+    for r in re.findall(
+        r"RECT\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)", match.group(0)
+    ):
+        x0, y0, x1, y1 = map(float, r)
+        if y1 - y0 <= 50.0:
+            short.append((x0, y0, x1, y1))
+    return sorted(set(short))
+
+
 @click.command()
 @click.option("--layer", default="Metal4", help="Vertical PDN layer")
 @click.option("--min-pairs", default=2, type=int,
@@ -332,6 +356,9 @@ def extend(reader, layer, min_pairs):
             pgroups.setdefault(xkey(p), []).append(p)
         dropped = extended = pins_dropped = orphans = 0
         for k, sb in sorted(groups.items()):
+            if k in split_keys[net_name]:
+                pgroups.pop(k, None)   # split around OBS bars: keep the pieces
+                continue
             x0 = min(b.xMin() for b in sb)
             x1 = max(b.xMax() for b in sb)
             cx = (x0 + x1) // 2
@@ -575,6 +602,9 @@ def extend(reader, layer, min_pairs):
                 )
             sram_alloc[inst.getName()] = allocate_sram(inst, grid)
 
+    short_obs = lef_short_metal4_obs()
+    split_keys = {"VPWR": set(), "VGND": set()}
+
     for net_name in ("VPWR", "VGND"):
         net = block.findNet(net_name)
         swires = list(net.getSWires())
@@ -637,20 +667,49 @@ def extend(reader, layer, min_pairs):
             stripes = [b for b in stripes if b not in crossing]
 
             for c0, c1 in columns:
-                stripes.append(
-                    odb.dbSBox_create(swire, m, c0, ylo, c1, yhi, "STRIPE")
-                )
-                if bpin is not None:
-                    odb.dbBox_create(bpin, m, c0, ylo, c1, yhi)
-                added += 1
+                # Die-frame y intervals of short OBS bars across this column.
+                blocks = []
+                for (ox0, oy0, ox1, oy1) in short_obs:
+                    bx0 = ib.xMin() + int(ox0 * dbu)
+                    bx1 = ib.xMin() + int(ox1 * dbu)
+                    if bx1 <= c0 or bx0 >= c1:
+                        continue
+                    if inst.getOrient() == "R0":
+                        by0 = ib.yMin() + int(oy0 * dbu)
+                        by1 = ib.yMin() + int(oy1 * dbu)
+                    else:  # MX: mirrored about the x axis
+                        by0 = ib.yMax() - int(oy1 * dbu)
+                        by1 = ib.yMax() - int(oy0 * dbu)
+                    blocks.append((by0 - clearance, by1 + clearance))
+                segs, y = [], ylo
+                for (b0, b1) in sorted(blocks):
+                    if b0 > y:
+                        segs.append((y, b0))
+                    y = max(y, b1)
+                if y < yhi:
+                    segs.append((y, yhi))
                 cx = (c0 + c1) // 2
-                for r in rails:
-                    if r.xMin() <= cx <= r.xMax() and (
-                        r.yMax() <= ib.yMin() or r.yMin() >= ib.yMax()
-                    ):
+                for (s0, s1) in segs:
+                    stripes.append(
+                        odb.dbSBox_create(swire, m, c0, s0, c1, s1, "STRIPE")
+                    )
+                    if bpin is not None:
+                        odb.dbBox_create(bpin, m, c0, s0, c1, s1)
+                    for r in rails:
                         ry = (r.yMin() + r.yMax()) // 2
-                        for via in rail_vias:
-                            odb.dbSBox_create(swire, via, cx, ry, "STRIPE")
+                        if r.xMin() <= cx <= r.xMax() and s0 <= ry <= s1 and (
+                            r.yMax() <= ib.yMin() or r.yMin() >= ib.yMax()
+                        ):
+                            for via in rail_vias:
+                                odb.dbSBox_create(swire, via, cx, ry, "STRIPE")
+                if len(segs) > 1:
+                    split_keys[net_name].add(int(cx // (0.01 * dbu)))
+                    print(
+                        f"[INFO] {inst.getName()}: {net_name}: column at "
+                        f"x={cx/dbu:.2f} um split into {len(segs)} pieces "
+                        f"around {len(blocks)} Metal4 OBS bar(s)"
+                    )
+                added += 1
             print(
                 f"[INFO] {inst.getName()}: {net_name}: removed {removed} "
                 f"crossing tile stripes; placed {len(columns)} "
