@@ -67,6 +67,15 @@ sends the host bytes on TX at that period and pushes the measured value
 (8 bit periods, in cycles) to the host. Bit periods from 13 to 8191 cycles
 work: about 7.3 k baud to 4.6 M baud at 60 MHz.
 
+A Lean theorem (`autobaud_reply` in `lean/ProtoEmu/Isa/Autobaud.lean`)
+covers every rate in this range and every byte list. The program sends each
+byte as an 8N1 frame at bit period `d / 8`, where `d` is the measured span
+of 8 bit periods. Edge `k` of byte `j` comes at
+`e0 + floor((10 + 10 j + k) * d / 8)`, with `e0` the first sync edge. No pin
+action is late. The theorem is about the Lean ISA model. A cocotb test
+compares that model with the RTL in every cycle. That comparison is a
+simulation test, not a proof.
+
 The timing units have proofs at the gate level too. `scripts/gen-net.sh`
 converts the yosys netlists of the compare unit (`src/pe_cmp.v`) and the
 capture unit (`src/pe_cap.v`) to Lean. For all 16-bit values, Lean proves that
