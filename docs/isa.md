@@ -24,7 +24,7 @@ describes it.
 |---|---|---|
 | `S` | 2 | Input synchronizer depth in cycles. |
 | `L` | 1 | Cycles from loading a compare unit to the earliest pin change. |
-| `N_ENG` | 1 | Number of engines in the v0 RTL. See [Two engines](#two-engines). |
+| `N_ENG` | 4 | Number of engines. See [Engines](#engines). |
 | Clock | 50 MHz | One cycle is 20 ns. |
 
 The cocotb tests assert `S` and `L` exactly. A change to either value is a
@@ -49,7 +49,7 @@ Global:
 |---|---|---|
 | `NOW` | 16 | Cycle counter. Increments every cycle and wraps. |
 
-Engine (the v0 RTL has one engine):
+Engine (each engine has its own copy):
 
 | Name | Width | Meaning |
 |---|---|---|
@@ -85,7 +85,9 @@ Pin index field `pppp`:
 | 6, 7 | none | none |
 | 8 to 15 | `IO0` to `IO7` (`uio[0..7]`) | `IO0` to `IO7` (`uio[0..7]`) |
 
-An instruction that names "none" halts with `ILL`.
+An instruction that names "none" halts with `ILL`. A `PIN` or `PUT` on an
+output pin that the engine does not own halts with `ILL` (see
+[Engines](#engines)).
 
 After reset, every `OUT` pin is low and every `IO` pin is released.
 
@@ -166,6 +168,11 @@ The host port is an SPI target on `LOAD_CS_N` (`ui[0]`), `LOAD_SCK`
    bytes.
 5. Words go high byte first.
 
+6. Command byte bits 7..6 select the engine (0 to `N_ENG` - 1). Bits 5..0
+   select the operation. WRITE, READ, STATUS, PUSH, and POP act on the
+   memory, FIFOs, and state of the selected engine. Engine 0 uses the
+   command values in the table. Engine `e` uses the value plus `0x40 * e`.
+
 | Command | Bytes from the host | Bytes to the host | Operation |
 |---|---|---|---|
 | `0x02` WRITE | `a_hi`, `a_lo`, then 2 bytes per word | none | Write words to memory from word address `a` (`a[8:0]`). The address increments after each word and wraps at 512. Ignored while the engine runs. |
@@ -173,15 +180,20 @@ The host port is an SPI target on `LOAD_CS_N` (`ui[0]`), `LOAD_SCK`
 | `0x05` STATUS | none | 4 bytes | Byte 0: `RUNNING`, `HALTED`, `ILL`, `LATE`, `OVF`, `M`, `E`, `A` (bit 7 to bit 0). Byte 1: bits 7..5 words in the FIFO from the host, bits 4..2 words in the FIFO to the host, bits 1..0 are 0. Bytes 2 and 3: `pc`, zero-extended to 16 bits. |
 | `0x10` PUSH | 2 bytes per word | none | Put each word into the FIFO from the host. A word that arrives when the FIFO is full is dropped. |
 | `0x11` POP | 1 dummy byte | 2 bytes per word, after the dummy byte | Take words from the FIFO to the host. The port takes a word from the FIFO when the host has clocked its high byte. A frame that ends before that leaves the word in the FIFO. If the FIFO is empty, the word is 0 and the FIFO does not change. |
+| `0x20` CONFIG | bytes of the configuration word, high byte first | none | Shift each byte into the 64-bit configuration word (see [Engines](#engines)). Only the value `0x20` (engine field 0) acts. Send it before `RUN`. |
 
 Any other command byte: the port ignores the rest of the frame.
 
-Each FIFO holds 4 words of 16 bits. Reset clears both FIFOs. `RUN` does
+Each engine has two FIFOs. Each FIFO holds 4 words of 16 bits. Reset clears
+the FIFOs. `RUN` does
 not clear them, so the host can fill the FIFO from the host before `RUN`.
 
 ## Run control
 
 `RUN` is `ui[3]`. It goes through an `S`-stage synchronizer.
+
+Each step below applies to each engine whose run-mask bit is 1 (see
+[Engines](#engines)). An engine with run-mask bit 0 does not start.
 
 1. When the synchronized `RUN` goes from 0 to 1, the engine starts. It sets
    `pc`, `r1` to `r7`, `T`, `P0` to `P3`, `CAP`, and every flag to 0. It
@@ -197,8 +209,8 @@ not clear them, so the host can fill the FIFO from the host before `RUN`.
    compare units keep running. `RUN` must go low and then high again to
    restart.
 
-`STATUS` (`uo[1]`) is 1 while the engine runs: synchronized `RUN` is 1 and
-the engine is not halted.
+`STATUS` (`uo[1]`) is 1 while any engine runs: synchronized `RUN` is 1, the
+engine's run-mask bit is 1, and the engine is not halted.
 
 `rst_n` low resets every register. Every `OUT` pin is low and every `IO` pin
 is released.
@@ -321,6 +333,7 @@ which the next instruction issues.
 | G1 | An accepted program never sets `LATE`. | Lean, ISA level |
 | G2 | Each library firmware's pin trace meets its protocol specification for all inputs. | Lean |
 | G3 | The RTL implements each instruction. | sby per instruction, later netlist to Lean |
+| G4 | An engine's run depends only on its own memory, its FIFO from the host, and the input pin levels it sees (see [Engines](#engines)). | Lean, system model |
 
 Not proved: pad electrical timing.
 
@@ -374,17 +387,39 @@ in `test/test_fw.py` use `TNOW`. No test checks the effect of `CLRF`.
 | Multi-pin set instruction | Not needed. Two compare units with the same fire cycle change together. |
 | Autopull FIFO | Not in v0. UART, SPI, and I2C work without it. |
 | CRC unit | Not in v0. CAN and 1-Wire CRCs run in firmware. |
-| Second engine | Not in the v0 RTL. See [Two engines](#two-engines). |
 
-## Two engines
+## Engines
 
-The v0 RTL has one engine (`N_ENG` = 1). A second engine is a stretch goal.
-If it is built, this section becomes part of the contract:
+The chip has `N_ENG` engines. Each engine follows every section of this
+document by itself.
 
-1. Each engine has its own state and its own 512 x 16 memory.
-2. The engines share only `NOW`, the input pin levels, and the host port.
-3. Each output pin and each capture unit has one owner engine. The host sets
-   a 14-bit output owner mask and a 12-bit capture owner mask before `RUN`.
-   An action on a pin that the engine does not own halts with `ILL`.
-4. Proof target G4: the timing of one engine does not depend on the other
-   engine or on the host.
+1. Each engine has its own state, its own 512 x 16 memory, its own two
+   FIFOs, its own compare units, and its own capture units.
+2. The engines share `NOW`, the input pin levels, the host port, and `RUN`.
+   All engines whose run-mask bit is 1 start in the same cycle, so their
+   cycle numbers and timestamps agree.
+3. The configuration word (CONFIG) holds the owner masks and the run mask:
+
+   | Bits | Field | Reset value |
+   |---|---|---|
+   | `8 + 4k + e` | Engine `e` owns output pin `k` (compare unit index `k`: `OUT0`..`OUT5` are 0..5, `IO0`..`IO7` are 6..13). | Engine 0 owns every pin. |
+   | `e` (bits 3..0) | Run mask: engine `e` runs. | Only engine 0 runs. |
+   | 7..4 | Reserved. Write 0. | 0 |
+
+   Bits for engines at or above `N_ENG` have no effect. With the reset
+   value, the chip acts as one engine.
+4. A `PIN` or `PUT` on an output pin that the engine does not own halts
+   with `ILL`.
+5. Pin resolution. The pin level is the AND of the levels that its owners
+   drive. An owner that releases the pin counts as 1. An `IO` pin is
+   enabled when any owner enables it. A pin with no owner is low and
+   released. With one owner, the pin is that engine's pin. With more than
+   one owner, an `IO` pin acts as an open-drain line: it is low when any
+   owner drives it low.
+6. An engine sees every input pin, including an `IO` pin that another
+   engine drives. The level comes from the pad through the `S`-stage
+   synchronizer, as for any input.
+
+Proof target G4: an engine's run depends only on its own memory, its FIFO
+from the host, and the input pin levels it sees. It does not depend on the
+other engines' state.
