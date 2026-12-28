@@ -7,7 +7,7 @@ project:
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     60000000       # Clock frequency in Hz (or 0 if not applicable)
 
-  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  # How many tiles your design occupies? A single tile is about 202x155 uM.
   tiles: "8x4"          # 8x4 is confirmed for the CMOS5L shuttle.
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
