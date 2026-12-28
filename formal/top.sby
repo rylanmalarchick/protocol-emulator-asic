@@ -9,7 +9,7 @@ depth 6
 smtbmc boolector
 
 [script]
-read -formal -DPE_MEM_BEHAV pe_mem.v pe_fifo4.v pe_host.v pe_cmp.v pe_cap.v pe_core.v project.v
+read -formal -DPE_MEM_BEHAV pe_mem.v pe_fifo4.v pe_host.v pe_cmp.v pe_cap.v pe_core.v pe_engine.v project.v
 prep -top tt_um_rylanmalarchick_protoemu
 
 [files]
@@ -19,4 +19,5 @@ prep -top tt_um_rylanmalarchick_protoemu
 ../src/pe_cmp.v
 ../src/pe_cap.v
 ../src/pe_core.v
+../src/pe_engine.v
 ../src/project.v

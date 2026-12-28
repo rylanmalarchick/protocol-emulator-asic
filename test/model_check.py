@@ -36,8 +36,9 @@ def _v(sig):
 class Recorder:
     def __init__(self, dut):
         self.dut = dut
-        self.top = dut.user_project
-        self.core = dut.user_project.core
+        # Engine 0 (src/project.v, block g_e0): its core and its FIFOs.
+        self.top = dut.user_project.g_e0.u_eng
+        self.core = self.top.core
         self.rows = []
         self.k0 = None
         self.kh = None

@@ -51,10 +51,10 @@
   "MACROS": {
     "RM_IHPSG13_1P_512x16_c2_bm_bist": {
       "instances": {
-        "mem.sram": {
-          "location": [42, 81],
-          "orientation": "R0"
-        }
+        "g_e0.u_eng.mem.sram": { "location": [42, 81], "orientation": "R0" },
+        "g_e1.u_eng.mem.sram": { "location": [42, 282.34], "orientation": "R0" },
+        "g_e2.u_eng.mem.sram": { "location": [1443.86, 81], "orientation": "R0" },
+        "g_e3.u_eng.mem.sram": { "location": [1443.86, 282.34], "orientation": "R0" }
       },
       "gds": [
         "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x16_c2_bm_bist.gds"
@@ -82,13 +82,21 @@
     }
   },
   "PDN_MACRO_CONNECTIONS": [
-    "mem.sram VPWR VGND VDD! VSS!",
-    "mem.sram VPWR VGND VDDARRAY! VSS!"
+    "g_e0.u_eng.mem.sram VPWR VGND VDD! VSS!",
+    "g_e0.u_eng.mem.sram VPWR VGND VDDARRAY! VSS!",
+    "g_e1.u_eng.mem.sram VPWR VGND VDD! VSS!",
+    "g_e1.u_eng.mem.sram VPWR VGND VDDARRAY! VSS!",
+    "g_e2.u_eng.mem.sram VPWR VGND VDD! VSS!",
+    "g_e2.u_eng.mem.sram VPWR VGND VDDARRAY! VSS!",
+    "g_e3.u_eng.mem.sram VPWR VGND VDD! VSS!",
+    "g_e3.u_eng.mem.sram VPWR VGND VDDARRAY! VSS!"
   ],
 
   "// FP_OBSTRUCTIONS": "No cells in the strip left of the SRAM (x < 42, y 81-272): the only horizontal routing layer is Metal3, which the SRAM blocks, so their nets crossed it as shorts (d48031f: 275 cells, 33 shorts). From the die edge: a sliver of rows left at the core edge got its own partial power stripes, whose ends broke M4.a (02d0933: 4 errors)",
+  "// FP_OBSTRUCTIONS multi-engine": "Same keep-out on both sides: the strip between each SRAM column and the die edge.",
   "FP_OBSTRUCTIONS": [
-    [0.0, 78.5, 42.0, 274.0]
+    [0.0, 78.5, 42.0, 476.0],
+    [1680.66, 78.5, 1724.16, 476.0]
   ],
 
   "// PDN_CFG": "Metal4-only stdcell grid (no per-macro grid); SRAM powered by Project.ExtendPowerStripes",
