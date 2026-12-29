@@ -37,16 +37,16 @@ Pin groups:
 | Outputs | `OUT0` to `OUT5` | Driven protocol outputs, for example UART TX, SPI SCK, MOSI, and CS. |
 | Bidirectional | `IO0` to `IO7` | Pins with program-controlled direction, for example I2C SDA and SCL as open-drain lines. |
 
-The design runs from a 60 MHz clock. One engine runs a program from a
+The design runs from a 50 MHz clock. One engine runs a program from a
 512 x 16 SRAM (IHP `RM_IHPSG13_1P_512x16_c2_bm_bist`). Each output pin has a
 compare unit that changes the pin at a set cycle. Each input pin has a
 capture unit that records the cycle of an edge. Inputs go through a
 2-flip-flop synchronizer.
 
-Timing sign-off is at the typical corner (1.2 V, 25 C). At the slow corner
-(1.08 V, 125 C), the path from the SRAM read to the instruction decode does
-not meet 60 MHz. The instruction set counts clock cycles, so the chip also
-runs at a lower clock: assemble the programs for that clock.
+Timing sign-off covers all three corners: typical (1.2 V, 25 C), slow
+(1.08 V, 125 C), and fast (1.32 V, -40 C). The instruction set counts clock
+cycles, so the chip also runs at a lower clock: assemble the programs for
+that clock.
 
 ### Firmware
 
@@ -58,14 +58,14 @@ rate. The host sends data and commands through the FIFO from the host
 |---|---|---|
 | UART TX, 8N1 | TX = `IO3` | 115200 baud |
 | UART RX, 8N1 | RX = `IN0` | 115200 baud, sender 3 percent fast or slow |
-| SPI controller, mode 0 | SCK = `OUT1`, MOSI = `OUT2`, CS_N = `IO2`, MISO = `IN1` | 1 MHz, 3 MHz |
+| SPI controller, mode 0 | SCK = `OUT1`, MOSI = `OUT2`, CS_N = `IO2`, MISO = `IN1` | 1 MHz, 2.5 MHz |
 | I2C controller, clock stretching | SDA = `IO0`, SCL = `IO1` | 100 kHz, 400 kHz |
 | Auto-baud UART | RX = `IN0`, TX = `IO3` | 9600, 115200, 1.03 M baud, 14 cycles per bit |
 
 Auto-baud measures the bit period from a 0x55 sync byte on RX. Then it
 sends the host bytes on TX at that period and pushes the measured value
 (8 bit periods, in cycles) to the host. Bit periods from 13 to 8191 cycles
-work: about 7.3 k baud to 4.6 M baud at 60 MHz.
+work: about 6.1 k baud to 3.8 M baud at 50 MHz.
 
 A Lean theorem (`autobaud_reply` in `lean/ProtoEmu/Isa/Autobaud.lean`)
 covers every rate in this range and every byte list. The program sends each
@@ -87,7 +87,7 @@ words outstanding, or the chip drops a result and sets `OVF`.
 
 1. Hold `RUN` low.
 2. Write a program into the chip through the program-load SPI port (SPI
-   mode 0, at most 7.5 MHz, command `0x02` WRITE). The RP2040 on the Tiny
+   mode 0, at most 6.25 MHz, command `0x02` WRITE). The RP2040 on the Tiny
    Tapeout demo board can act as the SPI host. `docs/isa.md`, "Host port",
    gives every command.
 3. Connect the protocol pins to the target device, for example a USB-UART

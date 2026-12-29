@@ -464,7 +464,7 @@ async def test_autobaud_9600(dut):
 
 @cocotb.test()
 async def test_autobaud_1m_odd(dut):
-    """A rate that is not a whole number of cycles per bit: 60e6 / 1.03e6."""
+    """A rate that is not a whole number of cycles per bit: 50e6 / 1.03e6."""
     await autobaud_case(dut, 1.03e6)
 
 

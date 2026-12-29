@@ -16,8 +16,8 @@ from cocotbext.spi import SpiBus, SpiConfig, SpiMaster
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sw"))
 from protoemu import isa  # noqa: E402
 
-CLK_PS = 16666            # 60 MHz
-SCK_HZ = 5e6              # host port SCK, below the 7.5 MHz limit
+CLK_PS = 20000            # 50 MHz
+SCK_HZ = 5e6              # host port SCK, below the 6.25 MHz limit
 S = 2                     # synchronizer depth (docs/isa.md)
 L = 1                     # compare load to earliest pin change
 
