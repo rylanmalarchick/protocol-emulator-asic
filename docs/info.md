@@ -37,11 +37,19 @@ Pin groups:
 | Outputs | `OUT0` to `OUT5` | Driven protocol outputs, for example UART TX, SPI SCK, MOSI, and CS. |
 | Bidirectional | `IO0` to `IO7` | Pins with program-controlled direction, for example I2C SDA and SCL as open-drain lines. |
 
-The design runs from a 50 MHz clock. One engine runs a program from a
-512 x 16 SRAM (IHP `RM_IHPSG13_1P_512x16_c2_bm_bist`). Each output pin has a
-compare unit that changes the pin at a set cycle. Each input pin has a
-capture unit that records the cycle of an edge. Inputs go through a
-2-flip-flop synchronizer.
+The design runs from a 50 MHz clock. It has `N_ENG` engines (`N_ENG` = 4 in
+`src/project.v`). Each engine runs a program from its own 512 x 16 SRAM
+(IHP `RM_IHPSG13_1P_512x16_c2_bm_bist`), with its own FIFOs, compare units, and
+capture units. Each output pin has a compare unit that changes the pin at a set
+cycle. Each input pin has a capture unit that records the cycle of an edge.
+Inputs go through a 2-flip-flop synchronizer.
+
+Two protocols can therefore run at the same time. Every engine that the run
+mask enables starts in the same cycle, so their cycle numbers and timestamps
+agree. The host assigns pins with the CONFIG command (`0x20`): an engine that
+drives a pin it does not own halts with `ILL`, and two owners on one `IO` pin
+give an open-drain line that is low when either owner drives it low.
+`docs/isa.md`, "Engines", gives the rules and the tests for each rule.
 
 Timing sign-off covers all three corners: typical (1.2 V, 25 C), slow
 (1.08 V, 125 C), and fast (1.32 V, -40 C). The instruction set counts clock
@@ -76,12 +84,19 @@ action is late. The theorem is about the Lean ISA model. A cocotb test
 compares that model with the RTL in every cycle. That comparison is a
 simulation test, not a proof.
 
+Two programs run at once on two engines.
+`test_fw.test_two_engines_uart_and_spi` sends UART bytes on engine 0 while engine
+1 clocks an SPI frame, and checks the exact edge cycles of both.
+`sw/protoemu/owners.py` checks on the host that each program names only pins its
+engine owns.
+
 A line that idles high (UART TX, CS_N, SDA, SCL) is on an `IO` pin. The
 chip releases every `IO` pin after reset, so an external pull-up holds the
 line high until the program starts.
 
-The FIFO to the host holds 4 words. The host must keep at most 4 result
-words outstanding, or the chip drops a result and sets `OVF`.
+Each engine has two FIFOs. The FIFO to the host holds 4 words. The host must
+keep at most 4 result words outstanding for that engine, or the chip drops a
+result and sets `OVF`.
 
 ## How to test
 
@@ -90,11 +105,15 @@ words outstanding, or the chip drops a result and sets `OVF`.
    mode 0, at most 6.25 MHz, command `0x02` WRITE). The RP2040 on the Tiny
    Tapeout demo board can act as the SPI host. `docs/isa.md`, "Host port",
    gives every command.
-3. Connect the protocol pins to the target device, for example a USB-UART
+3. If you use more than one engine, send CONFIG (command `0x20`) with the output
+   pin owner masks and the run mask. The reset value gives every pin to engine 0
+   and runs only engine 0.
+4. Connect the protocol pins to the target device, for example a USB-UART
    adapter on `IO3` (TX) and `IN0` (RX), with a pull-up on `IO3`.
-4. Set `RUN` high. The engine runs the program.
-5. Check the traffic on the target device or with a logic analyzer.
-6. Read the engine flags and the program counter with command `0x05` STATUS.
+5. Set `RUN` high. Each engine whose run-mask bit is 1 runs its program.
+6. Check the traffic on the target device or with a logic analyzer.
+7. Read an engine's flags and program counter with command `0x05` STATUS, or the
+   flags of another engine with the engine field in the command byte (bits 7..6).
 
 `test/test_fw.py` runs each program in simulation against independent
 peer models (cocotbext-uart, cocotbext-spi, cocotbext-i2c).
