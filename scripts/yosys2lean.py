@@ -6,7 +6,8 @@ structure of Bool input bits, a `step` function for one rising clock edge, and
 an `init` state from the `init` attributes.
 
 Supported cells: $_NOT_ $_AND_ $_OR_ $_XOR_ $_MUX_ $_DFF_P_ $_DFFE_PP_ $_DFFE_PN_.
-Any other cell type stops the conversion. One clock only.
+Any other cell type stops the conversion. One clock only. A flip-flop output
+becomes `St.out_<port>`. A combinational output becomes `out_<port> s i`.
 
 Usage:
     yosys2lean.py net.json <module> <Lean namespace> > Model.lean
@@ -177,10 +178,40 @@ def main(path, module, namespace):
         for q in [c["connections"]["Q"][0]]))
     out.append("  }")
     out.append("")
+    out.append("/-- Inputs from a bit list, in `In` field order (for co-simulation). -/")
+    out.append("def In.ofList (l : List Bool) : In :=")
+    out.append("  {")
+    out.append(",\n".join(f"    {f} := l.getD {k} false" for k, f in enumerate(inputs)))
+    out.append("  }")
+    out.append("")
+    out.append("/-- State bits in `St` field order (for co-simulation). -/")
+    out.append("def St.toList (s : St) : List Bool :=")
+    out.append("  [" + ", ".join(f"s.{f}" for f in state_fields) + "]")
+    out.append("")
+    pos = {cname: k for k, cname in enumerate(order)}
+
+    def cone(bit):
+        # Combinational cells that drive `bit`, in topological order.
+        seen, todo = set(), [bit]
+        while todo:
+            b = todo.pop()
+            if isinstance(b, int) and b in driver and driver[b] not in seen:
+                seen.add(driver[b])
+                todo.extend(bits[0] for port, bits in cells[driver[b]]["connections"].items()
+                            if port != "Y")
+        return sorted(seen, key=pos.get)
+
     for field, bit in outputs:
-        if bit not in state_bits:
-            sys.exit(f"yosys2lean: output {field} is not a flip-flop output")
-        out.append(f"def St.out_{field} (s : St) : Bool := {state_bits[bit]}")
+        if bit in state_bits:
+            out.append(f"def St.out_{field} (s : St) : Bool := {state_bits[bit]}")
+        elif bit in driver:
+            out.append(f"/-- Combinational output `{field}`. -/")
+            out.append(f"def out_{field} (s : St) (i : In) : Bool :=")
+            for cname in cone(bit):
+                out.append(f"  let n{cells[cname]['connections']['Y'][0]} := {expr(cells[cname])}")
+            out.append(f"  {ref(bit)}")
+        else:
+            sys.exit(f"yosys2lean: output {field} has no driver cell or flip-flop")
     out.append("")
     out.append(f"end {namespace}")
     print("\n".join(out))

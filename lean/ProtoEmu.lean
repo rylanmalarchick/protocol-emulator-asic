@@ -5,3 +5,7 @@ import ProtoEmu.Net.UartTxProps
 import ProtoEmu.Isa.Model
 import ProtoEmu.Isa.Autobaud
 import ProtoEmu.Isa.AutobaudExample
+import ProtoEmu.Net.PeCmp
+import ProtoEmu.Net.PeCmpProps
+import ProtoEmu.Net.PeCap
+import ProtoEmu.Net.PeCapProps

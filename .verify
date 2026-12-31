@@ -2,7 +2,11 @@
 # load libpython; the OSS CAD Suite vvp bundles an older glibc and cannot.
 set -e
 # test_model.py runs the Lean ISA model simulator.
-(cd lean && lake build protoemu-sim >/dev/null)
+(cd lean && lake build protoemu-sim protoemu-netsim >/dev/null)
+# The Lean netlist models match the RTL: regenerate (no diff) and co-simulate.
+scripts/gen-net.sh
+git diff --exit-code lean/ProtoEmu/Net/PeCmp.lean lean/ProtoEmu/Net/PeCap.lean
+PATH="/usr/bin:$PATH" "$HOME/.venvs/stable/bin/python" scripts/net-cosim.py 3000 1
 cd test
 make clean >/dev/null
 PATH="$HOME/.venvs/stable/bin:/usr/bin:$PATH" make
