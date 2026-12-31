@@ -7,7 +7,7 @@
 # Run it from the project top level. It installs into $PROTOEMU_HARDEN_HOME
 # (default ~/.local/share/protoemu-harden):
 #
-#   pdk/ihp-sg13cmos5l-2bbec75/   IHP-Open-PDK at the pinned commit (shallow)
+#   pdk/ihp-sg13cmos5l-e73adb4/   IHP-Open-PDK at the pinned commit (shallow)
 #   venv/                         Python 3.11, tt-support-tools requirements,
 #                                 librelane
 #   env.sh                        variables that scripts/harden.sh reads
@@ -20,13 +20,15 @@ set -euo pipefail
 
 HOME_DIR="${PROTOEMU_HARDEN_HOME:-$HOME/.local/share/protoemu-harden}"
 
-# Pins from TinyTapeout/tt-gds-action@ihp-cmos5l (action.yml and
-# install_sg13cmos5l.sh). Update all four together.
+# Pins that match TinyTapeout/tt-gds-action@ttihp27a (cb8b422): the action
+# installs librelane 3.1.0 and checks out tt-support-tools main (a329b99 when
+# the tag was made); LibreLane 3.1.0 installs IHP-Open-PDK e73adb4 (the
+# pdk.json of the CI gds run). Update all four together.
 TT_TOOLS_REPO="https://github.com/TinyTapeout/tt-support-tools"
-TT_TOOLS_REF="ihp-sg13cmos5l"
-LIBRELANE_VERSION="3.1.0.dev3"
+TT_TOOLS_REF="a329b99ef7e38e8c7953c06e2a02fb94bf67dbdd"
+LIBRELANE_VERSION="3.1.0"
 IHP_PDK_REPO="https://github.com/IHP-GmbH/IHP-Open-PDK.git"
-IHP_PDK_REV="2bbec755dc67ca3db0261c3d6163e15735d66710"
+IHP_PDK_REV="e73adb4045731ddec21634146d536380057f6a26"
 
 PDK_ROOT="$HOME_DIR/pdk/ihp-sg13cmos5l-${IHP_PDK_REV:0:7}"
 VENV="$HOME_DIR/venv"
@@ -45,7 +47,9 @@ if [ -d tt/.git ]; then
     git -C tt fetch -q origin "$TT_TOOLS_REF"
     git -C tt checkout -q -B "$TT_TOOLS_REF" FETCH_HEAD
 else
-    git clone -q -b "$TT_TOOLS_REF" "$TT_TOOLS_REPO" tt
+    git clone -q "$TT_TOOLS_REPO" tt
+    git -C tt fetch -q origin "$TT_TOOLS_REF"
+    git -C tt checkout -q -B "$TT_TOOLS_REF" FETCH_HEAD
 fi
 git -C tt log --oneline -1
 

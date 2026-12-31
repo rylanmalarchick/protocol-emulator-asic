@@ -13,11 +13,11 @@ T within a few thousand cycles of NOW (docs/isa.md, "Time arithmetic").
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, RisingEdge, Timer
 from cocotbext.uart import UartSource
 
 from model_check import Recorder
-from pe import Chip, flatten, isa
+from pe import CLK_PS, Chip, flatten, isa
 from protoemu import firmware as fw
 from protoemu.isa import ANY, FALL, RISE
 
@@ -173,6 +173,9 @@ async def test_model_uart_rx(dut):
     await chip.push([len(data)])
     await chip.set_run(1)
     await ClockCycles(dut.clk, 50)
+    # Start between two clock edges. At 50 MHz the bit time (8680 ns) is
+    # 434 cycles, so every UART edge then falls between two edges.
+    await Timer(CLK_PS // 2, unit="ps")
     await src.write(bytes(data))
     got = []
     for _ in range(4000):
