@@ -689,11 +689,16 @@ def extend(reader, layer, min_pairs):
                 if y < yhi:
                     segs.append((y, yhi))
                 cx = (c0 + c1) // 2
+                split = len(segs) > 1
                 for (s0, s1) in segs:
                     stripes.append(
                         odb.dbSBox_create(swire, m, c0, s0, c1, s1, "STRIPE")
                     )
-                    if bpin is not None:
+                    # A split column is wiring only. Each piece stops at an
+                    # OBS bar and so misses one die edge. The Tiny Tapeout
+                    # precheck needs every VPWR and VGND pin box within 10 um
+                    # of both die edges.
+                    if bpin is not None and not split:
                         odb.dbBox_create(bpin, m, c0, s0, c1, s1)
                     for r in rails:
                         ry = (r.yMin() + r.yMax()) // 2
