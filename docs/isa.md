@@ -25,7 +25,7 @@ describes it.
 | `S` | 2 | Input synchronizer depth in cycles. |
 | `L` | 1 | Cycles from loading a compare unit to the earliest pin change. |
 | `N_ENG` | 1 | Number of engines in the v0 RTL. See [Two engines](#two-engines). |
-| Clock | 60 MHz | One cycle is 16.67 ns. |
+| Clock | 50 MHz | One cycle is 20 ns. |
 
 The cocotb tests assert `S` and `L` exactly. A change to either value is a
 change to this document.
@@ -155,8 +155,8 @@ The host port is an SPI target on `LOAD_CS_N` (`ui[0]`), `LOAD_SCK`
 
 1. SPI mode 0: the host samples `LOAD_MISO` and the chip samples `LOAD_MOSI`
    on the rising edge of `LOAD_SCK`. Bytes are MSB first.
-2. Each `LOAD_SCK` high time and low time is at least 4 cycles. At 60 MHz,
-   `LOAD_SCK` is at most 7.5 MHz. `LOAD_CS_N` falls at least 4 cycles
+2. Each `LOAD_SCK` high time and low time is at least 4 cycles. At 50 MHz,
+   `LOAD_SCK` is at most 6.25 MHz. `LOAD_CS_N` falls at least 4 cycles
    before the first rising edge of `LOAD_SCK`, rises at least 4 cycles
    after the last falling edge, and stays high for at least 4 cycles
    between frames.

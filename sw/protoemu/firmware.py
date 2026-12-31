@@ -29,7 +29,7 @@ from .isa import (ADD, AND, C_E, C_NE, C_NFE, FALL, HIGH, LOW, MOV, OR,
                   RELEASE, RISE, SHL, SHR, XOR)
 from .prog import Prog
 
-CLK_HZ = 60_000_000
+CLK_HZ = 50_000_000
 
 UART_TX_PIN = 11      # IO3
 UART_RX_PIN = 0       # IN0
