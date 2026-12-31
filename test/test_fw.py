@@ -25,9 +25,10 @@ async def setup(dut, prog):
     return chip
 
 
-async def host_loop(chip, words, n_out, max_polls=400, makes=lambda w: 0, owed=0):
+async def host_loop(chip, words, n_out, max_polls=400, makes=lambda w: 0, owed=0,
+                    eng=0):
     """Push words when the FIFO from the host has room. Pop words from the
-    FIFO to the host. Return the n_out popped words.
+    FIFO to the host. Return the n_out popped words. eng: the engine to serve.
 
     makes(w) is the number of words that host word w makes the program push.
     The loop keeps at most 4 such words outstanding, so the FIFO to the host
@@ -38,26 +39,26 @@ async def host_loop(chip, words, n_out, max_polls=400, makes=lambda w: 0, owed=0
     for _ in range(max_polls):
         if not words and len(got) >= n_out:
             return got
-        st = await chip.status()
+        st = await chip.status(eng)
         room = 4 - st["FIN"]
         k = 0
         while k < min(room, len(words)) and owed + makes(words[k]) <= 4:
             owed += makes(words[k])
             k += 1
         if k:
-            await chip.push(words[:k])
+            await chip.push(words[:k], eng)
             words = words[k:]
         if st["FOUT"]:
-            new = await chip.pop(st["FOUT"])
+            new = await chip.pop(st["FOUT"], eng)
             owed -= len(new)
             got += new
-    st = await chip.status()
+    st = await chip.status(eng)
     raise AssertionError(f"host loop: {len(words)} words not sent, {len(got)}/{n_out} received {got} {st}")
 
 
-async def wait_halt(chip, max_polls=200):
+async def wait_halt(chip, max_polls=200, eng=0):
     for _ in range(max_polls):
-        st = await chip.status()
+        st = await chip.status(eng)
         if st["HALTED"]:
             return st
         await ClockCycles(chip.dut.clk, 200)
@@ -491,3 +492,76 @@ async def test_autobaud_below_min(dut):
     await src.write(bytes([0x55]))
     st = await wait_halt(chip)
     assert st["LATE"] == 1 and st["ILL"] == 0, st
+
+
+# ------------------------------------------------- two engines, two protocols
+
+
+@cocotb.test()
+async def test_two_engines_uart_and_spi(dut):
+    """Engine 0 sends UART while engine 1 clocks one SPI frame. The programs
+    share NOW, the host port, and the pads, not pins. Each keeps the exact
+    edges it would have alone, so the two run at once, not in turn."""
+    sck_hz = 1e6
+    half = round(fw.CLK_HZ / sck_hz / 2)
+    chip = Chip(dut)
+    await chip.start()
+    dut.in_pins.value = 0xF
+    await chip.load(fw.uart_tx(BAUD), eng=0)
+    await chip.load(fw.spi_ctrl(sck_hz), eng=1)
+    owners = [0b0001] * 14                       # every pin to engine 0
+    for k in (fw.SPI_SCK, fw.SPI_MOSI, fw.SPI_CS_N - 2):
+        owners[k] = 0b0010                       # the SPI lines to engine 1
+    await chip.config(owners, run_mask=0b0011)
+
+    uart_data, spi_data = [0x55, 0xA3, 0x3C], [0xA5, 0x3C, 0x0F]
+    await chip.push(uart_data + [0x100], eng=0)  # four words: no host service
+    await chip.push(spi_data + [0x100], eng=1)
+    sink = UartSink(dut.uart_tx, baud=BAUD, bits=8)
+    bus = SpiBus.from_prefix(dut, "fw", cs_name="cs")
+    peer = SpiSlaveLoopback(bus, SpiConfig(word_width=24, cpol=False, cpha=False,
+                                           msb_first=True, cs_active_low=True))
+    tr = Trace(dut).start()
+    await chip.set_run(1)
+    await ClockCycles(dut.clk, 40)
+    assert (await chip.status(0))["RUNNING"], "engine 0 did not start"
+    assert (await chip.status(1))["RUNNING"], "engine 1 did not start"
+    st0 = await wait_halt(chip, eng=0)
+    await chip.push([0x200], eng=1)              # stop the SPI program
+    st1 = await wait_halt(chip, eng=1)
+    tr.stop()
+    assert_clean(st0)
+    assert_clean(st1)
+    assert list(await sink.read(len(uart_data))) == uart_data
+    assert await peer.get_contents() == int.from_bytes(bytes(spi_data), "big")
+
+    # UART edges: the same list as a lone run (test_uart_tx).
+    i, f = fw.period(fw.CLK_HZ, BAUD)
+    pfix = (i << 8) | f
+    ue = tr.edges(fw.UART_TX_PIN)
+    start = ue[1][0]
+    want, prev = [], 1
+    for k, lv in enumerate(uart_levels(uart_data)):
+        if lv != prev:
+            want.append((start + (k * pfix >> 8), lv))
+        prev = lv
+    assert ue[1:] == want
+
+    # SPI edges: SCK high for half. Inside a byte the period is 2 * half. At a
+    # byte boundary the next rise follows 3 * half later (spi_case).
+    rises = [k for k, lv in tr.edges(fw.SPI_SCK) if lv == 1]
+    falls = [k for k, lv in tr.edges(fw.SPI_SCK) if lv == 0]
+    assert len(rises) == 24 and len(falls) == 24, (len(rises), len(falls))
+    assert [y - x for x, y in zip(rises, falls)] == [half] * 24
+    for byte in range(3):
+        rs = rises[8 * byte:8 * byte + 8]
+        assert [y - x for x, y in zip(rs, rs[1:])] == [2 * half] * 7, byte
+    assert [rises[8] - rises[7], rises[16] - rises[15]] == [3 * half] * 2
+    cs_falls = [k for k, lv in tr.edges(fw.SPI_CS_N) if lv == 0]
+    assert rises[0] - cs_falls[0] == 2 * half
+
+    # The SPI frame sits inside the UART frame, so neither waited for the
+    # other. Engine 1 also holds its own FIFO state: three words to the host.
+    assert ue[1][0] < rises[0] < ue[-1][0]
+    assert (await chip.status(1))["FOUT"] == 3
+    assert (await chip.status(0))["FOUT"] == 0
