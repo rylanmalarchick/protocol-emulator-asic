@@ -348,7 +348,7 @@ target, I2C controller, I2C target with clock stretching, auto-baud.
 Every instruction needs an encoding, a cycle count, and a cocotb test
 (`AGENTS.md`, "ISA contract"). This document gives the encoding and the cycle
 count. The table gives the cocotb tests for each instruction. `test_isa`,
-`test_timing`, and `test_host` are files in `test/`.
+`test_timing`, `test_host`, and `test_engines` are files in `test/`.
 
 | Instruction | Tests |
 |---|---|
@@ -423,3 +423,16 @@ document by itself.
 Proof target G4: an engine's run depends only on its own memory, its FIFO
 from the host, and the input pin levels it sees. It does not depend on the
 other engines' state.
+
+`test/test_engines.py` holds the cocotb tests for these rules. Each test
+asserts exact cycle counts and exact pin values. The file reads `N_ENG` from
+the RTL blocks `g_e0` and up, and needs `N_ENG` of 2 or more.
+
+| Rule | Tests |
+|---|---|
+| The engine field of a host command selects that engine's memory and FIFOs (rules 1 and 3) | `test_engines.test_eng_memory`, `test_engines.test_eng_fifo` |
+| Every engine with run-mask bit 1 starts in the same cycle (rule 2) | `test_engines.test_eng_same_cycle_start` |
+| `PIN` or `PUT` on a pin the engine does not own halts with `ILL` (rule 4) | `test_engines.test_eng_owner_ill` |
+| An engine with run-mask bit 0 does not start (rule 3) | `test_engines.test_eng_run_mask` |
+| Pin resolution with two owners on one `IO` pin (rule 5) | `test_engines.test_eng_wired_and` |
+| `STATUS` is 1 while any engine runs | `test_engines.test_eng_status_pin` |
