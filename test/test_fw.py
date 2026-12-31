@@ -11,8 +11,8 @@ from cocotbext.spi import SpiBus, SpiConfig
 from cocotbext.spi.devices.generic import SpiSlaveLoopback
 from cocotbext.uart import UartSink, UartSource
 
-from pe import CLK_PS, Chip, Trace
-from protoemu import firmware as fw
+from pe import CLK_PS, Chip, Trace, flatten
+from protoemu import firmware as fw, owners as own
 
 BAUD = 115200
 
@@ -512,6 +512,10 @@ async def test_two_engines_uart_and_spi(dut):
     owners = [0b0001] * 14                       # every pin to engine 0
     for k in (fw.SPI_SCK, fw.SPI_MOSI, fw.SPI_CS_N - 2):
         owners[k] = 0b0010                       # the SPI lines to engine 1
+    # Rule 4 says a pin the engine does not own halts with ILL. The assembler
+    # knows each program's pins, so it checks this before the chip does.
+    assert own.unowned(flatten(fw.uart_tx(BAUD)), owners, 0) == []
+    assert own.unowned(flatten(fw.spi_ctrl(sck_hz)), owners, 1) == []
     await chip.config(owners, run_mask=0b0011)
 
     uart_data, spi_data = [0x55, 0xA3, 0x3C], [0xA5, 0x3C, 0x0F]
