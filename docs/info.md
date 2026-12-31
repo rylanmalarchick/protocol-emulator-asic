@@ -37,7 +37,7 @@ Pin groups:
 | Outputs | `OUT0` to `OUT5` | Driven protocol outputs, for example UART TX, SPI SCK, MOSI, and CS. |
 | Bidirectional | `IO0` to `IO7` | Pins with program-controlled direction, for example I2C SDA and SCL as open-drain lines. |
 
-The design runs from a 50 MHz clock. It has `N_ENG` engines (`N_ENG` = 4 in
+The design runs from a 50 MHz clock. It has `N_ENG` engines (`N_ENG` = 3 in
 `src/project.v`). Each engine runs a program from its own 512 x 16 SRAM
 (IHP `RM_IHPSG13_1P_512x16_c2_bm_bist`), with its own FIFOs, compare units, and
 capture units. Each output pin has a compare unit that changes the pin at a set
