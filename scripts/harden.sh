@@ -26,7 +26,7 @@ fi
 # shellcheck source=/dev/null
 . "$HOME_DIR/env.sh"
 
-python ./tt/tt_tool.py --create-user-config --ihp
+python ./tt/tt_tool.py --create-user-config --pdk ihp-sg13cmos5l
 if [ "$fast" -eq 1 ]; then
     # Mirror tt/project.py harden(): merge the config, clear old step
     # directories, then run the same LibreLane command plus --skip.
@@ -43,7 +43,7 @@ json.dump(cfg, open("src/config_merged.json", "w"), indent=2)
         --pdk ihp-sg13cmos5l --manual-pdk --run-tag wokwi \
         --force-run-dir runs/wokwi --skip Magic.DRC src/config_merged.json
 else
-    python ./tt/tt_tool.py --harden --ihp
+    python ./tt/tt_tool.py --harden --pdk ihp-sg13cmos5l
 fi
-python ./tt/tt_tool.py --print-stats --ihp
-python ./tt/tt_tool.py --print-cell-summary --ihp
+python ./tt/tt_tool.py --print-stats --pdk ihp-sg13cmos5l
+python ./tt/tt_tool.py --print-cell-summary --pdk ihp-sg13cmos5l

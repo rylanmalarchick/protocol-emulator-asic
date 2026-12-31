@@ -314,10 +314,11 @@ async def test_i2c_400k(dut):
 
 
 class StretchMemory(I2cMemory):
-    """Holds SCL low for 20 us after each data byte it receives."""
+    """Holds SCL low for 20 us plus half a cycle after each data byte it
+    receives. The half cycle puts the release between two clock edges."""
 
     async def handle_write(self, data):
-        await Timer(20, unit="us")
+        await Timer(20_000_000 + CLK_PS // 2, unit="ps")
         await super().handle_write(data)
 
 
@@ -338,10 +339,10 @@ async def test_i2c_stretch(dut):
     # after the pointer byte of the second transfer. After the third data
     # byte and after the second pointer byte, a repeated START comes next.
     assert len(held) == 5
-    # The target releases SCL 20 us after a clock edge: 1200.048 cycles, so
-    # between two edges. The pad is high from row `rise` on, and the first
-    # synchronizer flip-flop samples the high level at the end of cycle
-    # rise - 1. That is the bus cycle of the edge (docs/isa.md, "Cycles and
+    # The target releases SCL 20 us plus half a cycle after a clock edge:
+    # 1000.5 cycles, so between two edges. The pad is high from row `rise`
+    # on, and the first synchronizer flip-flop samples the high level at the
+    # end of cycle rise - 1. That is the bus cycle of the edge (docs/isa.md, "Cycles and
     # pin levels"), so WAITE sets T = rise - 1 and SCL falls at rise - 1 + hi.
     # A repeated START holds SCL high for lo (setup), then hi (hold).
     gaps = []
@@ -463,7 +464,7 @@ async def test_autobaud_9600(dut):
 
 @cocotb.test()
 async def test_autobaud_1m_odd(dut):
-    """A rate that is not a whole number of cycles per bit: 60e6 / 1.03e6."""
+    """A rate that is not a whole number of cycles per bit: 50e6 / 1.03e6."""
     await autobaud_case(dut, 1.03e6)
 
 

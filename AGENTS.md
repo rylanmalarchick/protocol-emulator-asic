@@ -8,7 +8,7 @@ stop and ask. Do not work around the rule.
 
 A programmable protocol emulator for the Jane Street protocol emulator ASIC
 competition. The design is a Tiny Tapeout project on IHP 130 nm CMOS5L
-(`sg13cmos5l`), 8x4 tiles, 60 MHz. The submission deadline is 2027-01-18.
+(`sg13cmos5l`), 8x4 tiles, 50 MHz. The submission deadline is 2027-01-18.
 
 Required: UART, SPI, and I2C run as firmware, and the chip is reprogrammable
 after fabrication. Stretch: low-speed USB, 10 Mbit Ethernet.
@@ -52,7 +52,7 @@ If cocotb fails with `GLIBC_2.36 not found`, put `/usr/bin` before the OSS CAD
 Suite in `PATH`. The OSS CAD Suite `vvp` cannot load the system libpython.
 
 Hardening (RTL to GDS) runs LibreLane in Docker. The versions match
-`TinyTapeout/tt-gds-action@ihp-cmos5l`. Set up once, then harden:
+`TinyTapeout/tt-gds-action@ttihp27a`. Set up once, then harden:
 
 ```sh
 scripts/harden-setup.sh    # ./tt, PDK, Python 3.11 venv, LibreLane image
@@ -61,7 +61,7 @@ scripts/harden.sh          # full flow, same steps as CI, about 35 min
 ```
 
 The pins live in `scripts/harden-setup.sh`. Change them only to follow a
-change in `tt-gds-action@ihp-cmos5l`. Background:
+change in `tt-gds-action@ttihp27a`. Background:
 [Tiny Tapeout local hardening guide](https://www.tinytapeout.com/guides/local-hardening/).
 
 CI (GitHub Actions):
