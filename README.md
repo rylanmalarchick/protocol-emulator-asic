@@ -1,4 +1,4 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/formal/badge.svg) ![](../../workflows/lean/badge.svg) ![](../../workflows/fpga/badge.svg)
+![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/formal/badge.svg) ![](../../workflows/lean/badge.svg)
 
 # Programmable protocol emulator (ISA v0)
 
@@ -54,12 +54,12 @@ Every row names the checker. A simulation is a simulation. A proof is a proof.
 | RTL and the Lean ISA model agree in every cycle, on the protocol tests and 40 seeded random programs | cocotb `test_model` (6), through `protoemu-sim` | `test.yaml` |
 | UART, SPI, and I2C programs meet their protocol timing with exact edge cycles | cocotb `test_fw` (19) against cocotbext-uart, cocotbext-spi, cocotbext-i2c | `test.yaml` |
 | Auto-baud replies are valid frames at the measured rate, for every rate in range and every byte list | Lean `autobaud_reply` (`lean/ProtoEmu/Isa/Autobaud.lean`), checked against the RTL by a cocotb test | `lean.yaml`, `test.yaml` |
-| The compare unit and the capture unit match their own gate netlist | Lean `ProtoEmu.Net.PeCmpProps` and `PeCapProps`, on the model that `scripts/gen-net.sh` and `scripts/yosys2lean.py` generate from `src/pe_cmp.v` and `src/pe_cap.v`. `verify` regenerates both files and fails on any diff | `lean.yaml`, `verify` |
+| For all 16-bit values, a timed pin action fires in cycle `floor(T)`, and a capture unit keeps the timestamp of the first edge after `ARM` | Lean `ProtoEmu.Net.PeCmpProps` and `PeCapProps`, on the yosys netlists of the two units (not the layout netlist), in the model that `scripts/gen-net.sh` and `scripts/yosys2lean.py` generate from `src/pe_cmp.v` and `src/pe_cap.v`. `verify` regenerates both files and fails on any diff | `lean.yaml`, `verify` |
 | The Lean netlist models track the RTL on random inputs | `scripts/net-cosim.py 3000 1` | `test.yaml` |
 | No Lean proof rests on `sorry`, `native_decide`, or a custom axiom | axiom audit of `ProtoEmu` on `lake build` | `lean.yaml` |
-| Layout passes Magic DRC, Magic LVS, KLayout DRC, and the Tiny Tapeout precheck | LibreLane and `tt-gds-action` | `gds.yaml` |
+| Layout passes LVS, KLayout DRC, and the Tiny Tapeout precheck. Magic DRC is off: it reports false errors on the SRAM abstract (`src/config.json`) | LibreLane and `tt-gds-action` | `gds.yaml` |
 | Gate-level netlist simulation passes | `gl_test` with the PDK cell models | `gds.yaml` |
-| Timing meets at all three corners, at the slow corner too | `stats/metrics.csv` from the gds job | `gds.yaml` |
+| Timing meets at all three corners | `stats/metrics.csv` from the gds job | `gds.yaml` |
 
 `docs/isa.md`, "Proof targets", lists G1 to G3 and what each covers. Not proved:
 pad electrical timing.
