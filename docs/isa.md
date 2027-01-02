@@ -24,7 +24,7 @@ describes it.
 |---|---|---|
 | `S` | 2 | Input synchronizer depth in cycles. |
 | `L` | 1 | Cycles from loading a compare unit to the earliest pin change. |
-| `N_ENG` | 4 | Number of engines. See [Engines](#engines). |
+| `N_ENG` | 2 | Number of engines. See [Engines](#engines). |
 | Clock | 50 MHz | One cycle is 20 ns. |
 
 The cocotb tests assert `S` and `L` exactly. A change to either value is a
@@ -422,11 +422,19 @@ document by itself.
 
 Proof target G4: an engine's run depends only on its own memory, its FIFO
 from the host, and the input pin levels it sees. It does not depend on the
-other engines' state.
+other engines' state. `lean/ProtoEmu/Isa/Engines.lean` proves this on the ISA
+model:
+
+* `view_congr`: the same start state, host events, and input levels give the
+  same run.
+* `ok_exists`, `ok_unique`: every owner map, external input, and set of programs
+  fixes one behaviour of the chip, also when engines share `IO` pins.
+* `autobaud_in_system`: the auto-baud result holds for an engine that is the sole
+  owner of its TX pin, whatever the other engines run.
 
 `test/test_engines.py` holds the cocotb tests for these rules. Each test
 asserts exact cycle counts and exact pin values. The file reads `N_ENG` from
-the RTL blocks `g_e0` and up, and needs `N_ENG` of 2 or more.
+`src/project.v` and needs `N_ENG` of 2 or more.
 
 | Rule | Tests |
 |---|---|
