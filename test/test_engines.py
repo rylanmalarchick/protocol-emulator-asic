@@ -1,6 +1,9 @@
 """Multi-engine tests (docs/isa.md, "Engines"): host addressing, owner masks,
 run mask, pin resolution, and same-cycle start. Exact cycle counts."""
 
+import re
+from pathlib import Path
+
 import cocotb
 from cocotb.triggers import ClockCycles
 
@@ -10,9 +13,11 @@ from protoemu.isa import HIGH, LOW, RELEASE
 ALL_TO_0 = [0b0001] * 14
 
 
-def n_eng(dut):
-    """Engines in the RTL: blocks g_e0 .. g_e3 that hold an engine."""
-    return sum(1 for e in range(4) if hasattr(dut.user_project, f"g_e{e}"))
+def n_eng():
+    """Engine count from src/project.v. The gate-level netlist is flat, so the
+    simulator hierarchy cannot give the count."""
+    src = Path(__file__).resolve().parent.parent / "src" / "project.v"
+    return int(re.search(r"localparam N_ENG = (\d+);", src.read_text())[1])
 
 
 def owners(**pins):
@@ -36,7 +41,7 @@ async def test_eng_memory(dut):
     """Each engine has its own memory: WRITE and READ with the engine field."""
     chip = Chip(dut)
     await chip.start()
-    n = n_eng(dut)
+    n = n_eng()
     assert n >= 2
     for e in range(n):
         await chip.write_mem(0x10, [0x1000 * (e + 1) + k for k in range(4)], eng=e)
@@ -50,7 +55,7 @@ async def test_eng_same_cycle_start(dut):
     floor(T) = start + 40 + 10e, so the edges are exactly 10 cycles apart."""
     chip = Chip(dut)
     await chip.start()
-    n = n_eng(dut)
+    n = n_eng()
     for e in range(n):
         prog = [isa.tnow(), isa.dly(40 + 10 * e), isa.pin(e, HIGH, at=True),
                 isa.dly(5), isa.pin(e, LOW, at=True), isa.waitt(), isa.halt()]
