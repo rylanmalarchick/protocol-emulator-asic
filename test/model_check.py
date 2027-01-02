@@ -36,8 +36,11 @@ def _v(sig):
 class Recorder:
     def __init__(self, dut):
         self.dut = dut
+        # Bus levels and pin outputs stay at the top level. Engine 0 state
+        # (src/project.v, block g_e0) lives in its own instance.
         self.top = dut.user_project
-        self.core = dut.user_project.core
+        self.eng = dut.user_project.g_e0.u_eng
+        self.core = self.eng.core
         self.rows = []
         self.k0 = None
         self.kh = None
@@ -48,7 +51,7 @@ class Recorder:
         return self
 
     async def _rec(self):
-        top, core = self.top, self.core
+        top, eng, core = self.top, self.eng, self.core
         for k in range(10_000_000):
             await RisingEdge(self.dut.clk)
             # The inputs at this edge are the bus levels of the cycle before.
@@ -60,13 +63,13 @@ class Recorder:
             row = {
                 "now": _v(core.now), "st": st, "pc": _v(core.pc),
                 "uo": _v(top.uo_out), "uio": _v(top.uio_out), "oe": _v(top.uio_oe),
-                "fin_push": _v(top.fin.do_push), "fout_push": _v(top.fout.do_push),
-                "fout_pop": _v(top.fout.do_pop),
+                "fin_push": _v(eng.fin.do_push), "fout_push": _v(eng.fout.do_push),
+                "fout_pop": _v(eng.fout.do_pop),
                 "bus": None,
             }
             # din is X when no push happens, so read it only on a push.
-            row["fin_din"] = _v(top.fin.din) if row["fin_push"] else 0
-            row["fout_din"] = _v(top.fout.din) if row["fout_push"] else 0
+            row["fin_din"] = _v(eng.fin.din) if row["fin_push"] else 0
+            row["fout_din"] = _v(eng.fout.din) if row["fout_push"] else 0
             self.rows.append(row)
             idx = len(self.rows) - 1
             if self.k0 is None and st == ST_EXEC:

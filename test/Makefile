@@ -8,7 +8,7 @@ TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
 # The SRAM blackbox stub (src/RM_IHPSG13_*.v) is for synthesis only. Both
 # simulations use the PDK model in models/ with FUNCTIONAL.
-PROJECT_SOURCES = project.v pe_core.v pe_cmp.v pe_cap.v pe_host.v pe_fifo4.v pe_mem.v
+PROJECT_SOURCES = project.v pe_engine.v pe_core.v pe_cmp.v pe_cap.v pe_host.v pe_fifo4.v pe_mem.v
 SRAM_MODELS = $(PWD)/models/RM_IHPSG13_1P_core_behavioral_bm_bist.v $(PWD)/models/RM_IHPSG13_1P_512x16_c2_bm_bist.v
 COMPILE_ARGS += -DFUNCTIONAL
 
@@ -48,9 +48,9 @@ TOPLEVEL = tb
 # test_model reads internal RTL state (tb.user_project.core) in every cycle.
 # The gate-level netlist has no such hierarchy, so GATES=yes omits test_model.
 ifneq ($(GATES),yes)
-COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw,test_model
+COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw,test_engines,test_model
 else
-COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw
+COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw,test_engines
 endif
 
 # include cocotb's make rules to take care of the simulator setup

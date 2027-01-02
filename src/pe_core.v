@@ -22,6 +22,7 @@ module pe_core (
     input  wire        rst_n,
     input  wire        run,        // synchronized RUN
     input  wire [11:0] in_lvl,     // synchronized input levels (S stages)
+    input  wire [13:0] owned,      // output pins that this engine owns
     output wire [13:0] out_lvl,
     output wire [7:0]  io_oe,
     // memory
@@ -229,6 +230,7 @@ module pe_core (
       // ------------------------------------------------------------ PIN, PUT
       4'h3, 4'h4: begin
         if (!p_out || (!dfl && qq != 2'd0)) ill = 1'b1;
+        if (p_out && !owned[p_oidx]) ill = 1'b1;                 // pin of another engine
         if (op == 4'h3 && (ir[8] | ir[7])) ill = 1'b1;
         if (op == 4'h3 && ir[10:9] == 2'b10 && !p[3]) ill = 1'b1; // release on OUT
         if (!ill) begin
@@ -569,8 +571,9 @@ module pe_core (
       end
       4'h2: if (ir[8:0] != 9'd0) s_ill = 1'b1;
       4'h3: if (ir[8] || ir[7] || (!ir[6] && ir[5:4] != 2'd0) || !f_outpin(f_p) ||
-                (ir[10:9] == 2'b10 && f_p <= 4'd5)) s_ill = 1'b1;
-      4'h4: if ((!ir[6] && ir[5:4] != 2'd0) || !f_outpin(f_p)) s_ill = 1'b1;
+                (ir[10:9] == 2'b10 && f_p <= 4'd5) || !owned[f_oidx(f_p)]) s_ill = 1'b1;
+      4'h4: if ((!ir[6] && ir[5:4] != 2'd0) || !f_outpin(f_p) || !owned[f_oidx(f_p)])
+              s_ill = 1'b1;
       4'h5: if ((!ir[6] && ir[5:4] != 2'd0) || !f_inpin(f_p)) s_ill = 1'b1;
       4'h6: if (ir[7:4] != 4'd0 || !f_inpin(f_p) || !k_en[f_iidx(f_p)]) s_ill = 1'b1;
       4'h8: if (ir[2:0] != 3'd0) s_ill = 1'b1;

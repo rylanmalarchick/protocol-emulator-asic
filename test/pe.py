@@ -22,6 +22,7 @@ S = 2                     # synchronizer depth (docs/isa.md)
 L = 1                     # compare load to earliest pin change
 
 CMD_WRITE, CMD_READ, CMD_STATUS, CMD_PUSH, CMD_POP = 0x02, 0x03, 0x05, 0x10, 0x11
+CMD_CONFIG = 0x20
 
 STATUS_BITS = ["RUNNING", "HALTED", "ILL", "LATE", "OVF", "M", "E", "A"]
 
@@ -53,19 +54,19 @@ class Chip:
         await self.spi.write(bytes(data), burst=True)
         return list(self.spi.read_nowait())
 
-    async def write_mem(self, addr, words):
-        data = [CMD_WRITE, (addr >> 8) & 1, addr & 0xFF]
+    async def write_mem(self, addr, words, eng=0):
+        data = [CMD_WRITE | eng << 6, (addr >> 8) & 1, addr & 0xFF]
         for w in words:
             data += [(w >> 8) & 0xFF, w & 0xFF]
         await self.frame(data)
 
-    async def read_mem(self, addr, n):
-        rx = await self.frame([CMD_READ, (addr >> 8) & 1, addr & 0xFF, 0] + [0] * (2 * n))
+    async def read_mem(self, addr, n, eng=0):
+        rx = await self.frame([CMD_READ | eng << 6, (addr >> 8) & 1, addr & 0xFF, 0] + [0] * (2 * n))
         rx = rx[4:]
         return [(rx[2 * i] << 8) | rx[2 * i + 1] for i in range(n)]
 
-    async def status(self):
-        rx = (await self.frame([CMD_STATUS, 0, 0, 0, 0]))[1:]
+    async def status(self, eng=0):
+        rx = (await self.frame([CMD_STATUS | eng << 6, 0, 0, 0, 0]))[1:]
         st = {name: (rx[0] >> (7 - i)) & 1 for i, name in enumerate(STATUS_BITS)}
         st["FIN"] = rx[1] >> 5
         st["FOUT"] = (rx[1] >> 2) & 7
@@ -73,22 +74,31 @@ class Chip:
         st["PC"] = (rx[2] << 8) | rx[3]
         return st
 
-    async def push(self, words):
-        data = [CMD_PUSH]
+    async def push(self, words, eng=0):
+        data = [CMD_PUSH | eng << 6]
         for w in words:
             data += [(w >> 8) & 0xFF, w & 0xFF]
         await self.frame(data)
 
-    async def pop(self, n):
-        rx = (await self.frame([CMD_POP, 0] + [0] * (2 * n)))[2:]
+    async def pop(self, n, eng=0):
+        rx = (await self.frame([CMD_POP | eng << 6, 0] + [0] * (2 * n)))[2:]
         return [(rx[2 * i] << 8) | rx[2 * i + 1] for i in range(n)]
+
+    async def config(self, owners, run_mask):
+        """CONFIG (docs/isa.md, "Engines"). owners[k]: owner mask of output pin k
+        (compare index, OUT0..OUT5 = 0..5, IO0..IO7 = 6..13). run_mask: bit e runs
+        engine e."""
+        word = run_mask & 0xF
+        for k, m in enumerate(owners):
+            word |= (m & 0xF) << (8 + 4 * k)
+        await self.frame([CMD_CONFIG] + list(word.to_bytes(8, "big")))
+
+    async def load(self, prog, addr=0, eng=0):
+        await self.write_mem(addr, flatten(prog), eng)
 
     async def set_run(self, on):
         await RisingEdge(self.dut.clk)
         self.dut.run.value = int(on)
-
-    async def load(self, prog, addr=0):
-        await self.write_mem(addr, flatten(prog))
 
     async def run_until_halt(self, max_cycles=20000):
         """Set RUN and wait for STATUS (uo[1]) to fall. Returns the cycles waited."""

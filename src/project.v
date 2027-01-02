@@ -39,79 +39,172 @@ module tt_um_rylanmalarchick_protoemu (
   wire        run    = sync2[0];
   wire [11:0] in_lvl = sync2[12:1];   // IN0..IN3, IO0..IO7
 
-  // core
-  wire        c_own, c_ren, c_wen;
-  wire [8:0]  c_addr;
-  wire [15:0] c_wdata;
-  wire [15:0] mem_rdata;
-  wire [13:0] out_lvl;
-  wire [7:0]  io_oe;
-  wire        fin_empty, fin_full, fin_push, fin_pop;
-  wire [15:0] fin_head, fin_data;
-  wire        fout_empty, fout_full, fout_push, fout_pop;
-  wire [15:0] fout_head, fout_data;
-  wire [2:0]  fin_count, fout_count;
-  wire        running, halted;
-  wire [5:0]  flags;
-  wire [8:0]  pc;
-
-  pe_core core (
-      .clk(clk), .rst_n(rst_n), .run(run), .in_lvl(in_lvl),
-      .out_lvl(out_lvl), .io_oe(io_oe),
-      .mem_own(c_own), .mem_ren(c_ren), .mem_wen(c_wen), .mem_addr(c_addr),
-      .mem_wdata(c_wdata), .mem_rdata(mem_rdata),
-      .fin_empty(fin_empty), .fin_head(fin_head), .fin_pop(fin_pop),
-      .fout_full(fout_full), .fout_push(fout_push), .fout_data(fout_data),
-      .running(running), .halted(halted), .flags(flags), .pc_out(pc)
-  );
+  // Number of engines (docs/isa.md, "Engines"). At most 4.
+  localparam N_ENG = 2;
 
   // host port
-  wire        h_ren, h_wen;
-  wire [8:0]  h_addr;
-  wire [15:0] h_wdata;
-  wire        miso;
+  wire [1:0]   h_eng;
+  wire         h_ren, h_wen, h_push, h_pop;
+  wire [8:0]   h_addr;
+  wire [15:0]  h_wdata, h_push_data;
+  wire         miso;
+  wire [63:0]  cfg;
+  wire [3:0]   e_free, e_pop_empty;
+  wire [63:0]  e_rdata, e_pop_head;
+  wire [127:0] e_status;
+  wire [3:0]   e_running;
 
   pe_host host (
       .clk(clk), .rst_n(rst_n),
       .cs_n_pin(ui_in[0]), .sck_pin(ui_in[1]), .mosi_pin(ui_in[2]),
       .miso(miso),
-      .mem_free(~c_own), .mem_ren(h_ren), .mem_wen(h_wen), .mem_addr(h_addr),
-      .mem_wdata(h_wdata), .mem_rdata(mem_rdata),
-      .fin_push(fin_push), .fin_data(fin_data),
-      .fout_pop(fout_pop), .fout_head(fout_head), .fout_empty(fout_empty),
-      .status({running, halted, flags,
-               fin_count, fout_count, 2'b00,
-               7'd0, pc})
+      .mem_free_v(e_free), .eng(h_eng),
+      .mem_ren(h_ren), .mem_wen(h_wen), .mem_addr(h_addr),
+      .mem_wdata(h_wdata), .mem_rdata_v(e_rdata),
+      .fin_push(h_push), .fin_data(h_push_data),
+      .fout_pop(h_pop), .fout_head_v(e_pop_head), .fout_empty_v(e_pop_empty),
+      .status_v(e_status), .cfg(cfg)
   );
 
-  pe_fifo4 fin (
-      .clk(clk), .rst_n(rst_n), .push(fin_push), .din(fin_data),
-      .pop(fin_pop), .head(fin_head), .count(fin_count),
-      .empty(fin_empty), .full(fin_full)
-  );
+  // Owner mask of output pin k (compare index): cfg[8 + 4k +: 4].
+  // Run mask: cfg[3:0].
+  wire [13:0] owned [0:3];
+  genvar e, k;
+  generate
+    for (e = 0; e < 4; e = e + 1) begin : g_own
+      for (k = 0; k < 14; k = k + 1) begin : g_pin
+        assign owned[e][k] = cfg[8 + 4 * k + e];
+      end
+    end
+  endgenerate
 
-  pe_fifo4 fout (
-      .clk(clk), .rst_n(rst_n), .push(fout_push), .din(fout_data),
-      .pop(fout_pop), .head(fout_head), .count(fout_count),
-      .empty(fout_empty), .full(fout_full)
-  );
+  wire [13:0] e_lvl [0:3];
+  wire [13:0] e_oe  [0:3];
 
-  // memory
-  pe_mem mem (
-      .clk  (clk),
-      .ren  (c_own ? c_ren   : h_ren),
-      .wen  (c_own ? c_wen   : h_wen),
-      .addr (c_own ? c_addr  : h_addr),
-      .wdata(c_own ? c_wdata : h_wdata),
-      .rdata(mem_rdata)
-  );
+  // One named block per engine, so that the SRAM instance names have no
+  // brackets (src/config.json MACROS): g_e0.u_eng.mem.sram, ...
+  generate
+    if (N_ENG > 0) begin : g_e0
+      wire sel = (h_eng == 2'd0);
+      pe_engine u_eng (
+          .clk(clk), .rst_n(rst_n), .run(run & cfg[0]), .in_lvl(in_lvl),
+          .owned(owned[0]), .out_lvl(e_lvl[0]), .out_oe(e_oe[0]),
+          .h_ren(h_ren & sel), .h_wen(h_wen & sel), .h_addr(h_addr),
+          .h_wdata(h_wdata), .h_rdata(e_rdata[0 +: 16]), .h_free(e_free[0]),
+          .h_push(h_push & sel), .h_push_data(h_push_data),
+          .h_pop(h_pop & sel), .h_pop_head(e_pop_head[0 +: 16]),
+          .h_pop_empty(e_pop_empty[0]),
+          .status(e_status[0 +: 32]), .running(e_running[0])
+      );
+    end else begin : g_x0
+      assign e_lvl[0] = 14'h0;
+      assign e_oe[0] = 14'h0;
+      assign e_rdata[0 +: 16] = 16'h0;
+      assign e_free[0] = 1'b1;
+      assign e_pop_head[0 +: 16] = 16'h0;
+      assign e_pop_empty[0] = 1'b1;
+      assign e_status[0 +: 32] = 32'h0;
+      assign e_running[0] = 1'b0;
+    end
+    if (N_ENG > 1) begin : g_e1
+      wire sel = (h_eng == 2'd1);
+      pe_engine u_eng (
+          .clk(clk), .rst_n(rst_n), .run(run & cfg[1]), .in_lvl(in_lvl),
+          .owned(owned[1]), .out_lvl(e_lvl[1]), .out_oe(e_oe[1]),
+          .h_ren(h_ren & sel), .h_wen(h_wen & sel), .h_addr(h_addr),
+          .h_wdata(h_wdata), .h_rdata(e_rdata[16 +: 16]), .h_free(e_free[1]),
+          .h_push(h_push & sel), .h_push_data(h_push_data),
+          .h_pop(h_pop & sel), .h_pop_head(e_pop_head[16 +: 16]),
+          .h_pop_empty(e_pop_empty[1]),
+          .status(e_status[32 +: 32]), .running(e_running[1])
+      );
+    end else begin : g_x1
+      assign e_lvl[1] = 14'h0;
+      assign e_oe[1] = 14'h0;
+      assign e_rdata[16 +: 16] = 16'h0;
+      assign e_free[1] = 1'b1;
+      assign e_pop_head[16 +: 16] = 16'h0;
+      assign e_pop_empty[1] = 1'b1;
+      assign e_status[32 +: 32] = 32'h0;
+      assign e_running[1] = 1'b0;
+    end
+    if (N_ENG > 2) begin : g_e2
+      wire sel = (h_eng == 2'd2);
+      pe_engine u_eng (
+          .clk(clk), .rst_n(rst_n), .run(run & cfg[2]), .in_lvl(in_lvl),
+          .owned(owned[2]), .out_lvl(e_lvl[2]), .out_oe(e_oe[2]),
+          .h_ren(h_ren & sel), .h_wen(h_wen & sel), .h_addr(h_addr),
+          .h_wdata(h_wdata), .h_rdata(e_rdata[32 +: 16]), .h_free(e_free[2]),
+          .h_push(h_push & sel), .h_push_data(h_push_data),
+          .h_pop(h_pop & sel), .h_pop_head(e_pop_head[32 +: 16]),
+          .h_pop_empty(e_pop_empty[2]),
+          .status(e_status[64 +: 32]), .running(e_running[2])
+      );
+    end else begin : g_x2
+      assign e_lvl[2] = 14'h0;
+      assign e_oe[2] = 14'h0;
+      assign e_rdata[32 +: 16] = 16'h0;
+      assign e_free[2] = 1'b1;
+      assign e_pop_head[32 +: 16] = 16'h0;
+      assign e_pop_empty[2] = 1'b1;
+      assign e_status[64 +: 32] = 32'h0;
+      assign e_running[2] = 1'b0;
+    end
+    if (N_ENG > 3) begin : g_e3
+      wire sel = (h_eng == 2'd3);
+      pe_engine u_eng (
+          .clk(clk), .rst_n(rst_n), .run(run & cfg[3]), .in_lvl(in_lvl),
+          .owned(owned[3]), .out_lvl(e_lvl[3]), .out_oe(e_oe[3]),
+          .h_ren(h_ren & sel), .h_wen(h_wen & sel), .h_addr(h_addr),
+          .h_wdata(h_wdata), .h_rdata(e_rdata[48 +: 16]), .h_free(e_free[3]),
+          .h_push(h_push & sel), .h_push_data(h_push_data),
+          .h_pop(h_pop & sel), .h_pop_head(e_pop_head[48 +: 16]),
+          .h_pop_empty(e_pop_empty[3]),
+          .status(e_status[96 +: 32]), .running(e_running[3])
+      );
+    end else begin : g_x3
+      assign e_lvl[3] = 14'h0;
+      assign e_oe[3] = 14'h0;
+      assign e_rdata[48 +: 16] = 16'h0;
+      assign e_free[3] = 1'b1;
+      assign e_pop_head[48 +: 16] = 16'h0;
+      assign e_pop_empty[3] = 1'b1;
+      assign e_status[96 +: 32] = 32'h0;
+      assign e_running[3] = 1'b0;
+    end
+  endgenerate
+
+  // Pin resolution (docs/isa.md, "Engines"): a pin is the AND of the levels
+  // its owners drive (a released owner counts as 1), and an IO pin is
+  // enabled when any owner drives it. One owner: that engine's pin.
+  // Several owners on an IO pin: an open-drain bus.
+  // A pin with no owner is low and released.
+  reg [13:0] pin_lvl, pin_oe, pin_own;
+  integer i, j;
+  always @(*) begin
+    for (j = 0; j < 14; j = j + 1) begin
+      pin_lvl[j] = 1'b1;
+      pin_oe[j]  = 1'b0;
+      pin_own[j] = 1'b0;
+      for (i = 0; i < N_ENG; i = i + 1) begin
+        if (owned[i][j]) begin
+          pin_lvl[j] = pin_lvl[j] & (e_lvl[i][j] | ~e_oe[i][j]);
+          pin_oe[j]  = pin_oe[j] | e_oe[i][j];
+          pin_own[j] = 1'b1;
+        end
+      end
+      pin_lvl[j] = pin_lvl[j] & pin_own[j];
+    end
+  end
+
+  wire running = |e_running;
 
   // outputs
-  assign uo_out  = {out_lvl[5:0], running, miso};
-  assign uio_out = out_lvl[13:6];
-  assign uio_oe  = io_oe;
+  assign uo_out  = {pin_lvl[5:0], running, miso};
+  assign uio_out = pin_lvl[13:6];
+  assign uio_oe  = pin_oe[13:6];
 
-  wire _unused = &{ena, fin_full, 1'b0};
+  wire _unused = &{ena, pin_oe[5:0], cfg[7:4], 1'b0};
 
 `ifdef FORMAL
   // Top-level rules (docs/isa.md, "Constants", "Host port", "Run control").
@@ -132,8 +225,8 @@ module tt_um_rylanmalarchick_protoemu (
 
   always @(*) begin
     chk_status: assert (uo_out[1] == running);
-    chk_outs:   assert (uo_out[7:2] == out_lvl[5:0] && uio_out == out_lvl[13:6] &&
-                        uio_oe == io_oe);
+    chk_outs:   assert (uo_out[7:2] == pin_lvl[5:0] && uio_out == pin_lvl[13:6] &&
+                        uio_oe == pin_oe[13:6]);
   end
 `endif
 

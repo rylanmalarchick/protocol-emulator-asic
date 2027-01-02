@@ -21,21 +21,24 @@ module pe_host (
     input  wire        mosi_pin,
     output wire        miso,
     // memory, valid when mem_free = 1
-    input  wire        mem_free,
+    input  wire [3:0]  mem_free_v,  // per engine: the engine does not use its memory
+    output wire [1:0]  eng,         // engine that the current frame addresses
     output reg         mem_ren,
     output reg         mem_wen,
     output reg  [8:0]  mem_addr,
     output reg  [15:0] mem_wdata,
-    input  wire [15:0] mem_rdata,
+    input  wire [63:0] mem_rdata_v, // per engine, 16 bits each
     // FIFO from the host
     output reg         fin_push,
     output reg  [15:0] fin_data,
     // FIFO to the host
     output reg         fout_pop,
-    input  wire [15:0] fout_head,
-    input  wire        fout_empty,
+    input  wire [63:0] fout_head_v,
+    input  wire [3:0]  fout_empty_v,
     // status snapshot sources
-    input  wire [31:0] status
+    input  wire [127:0] status_v,   // per engine, 32 bits each
+
+    output reg  [63:0] cfg          // CONFIG: owner masks and run mask
 );
 
   localparam CMD_WRITE  = 8'h02;
@@ -43,6 +46,9 @@ module pe_host (
   localparam CMD_STATUS = 8'h05;
   localparam CMD_PUSH   = 8'h10;
   localparam CMD_POP    = 8'h11;
+  localparam CMD_CONFIG = 8'h20;
+  // Reset: engine 0 owns all 14 output pins and only engine 0 runs.
+  localparam [63:0] CFG_RESET = {14{4'b0001}} << 8 | 64'h1;
 
   // Two-flip-flop synchronizers, plus one more stage on SCK for edges.
   reg [1:0] cs_s, mosi_s;
@@ -78,6 +84,14 @@ module pe_host (
   reg         rd_ok;     // the memory did the read
   reg  [23:0] snap;      // STATUS bytes 1 to 3
 
+  // Command byte: bits 7..6 select the engine, bits 5..0 are the operation.
+  wire [7:0] op = {2'b00, cmd[5:0]};
+  assign eng = cmd[7:6];
+  wire        mem_free   = mem_free_v[eng];
+  wire [15:0] mem_rdata  = mem_rdata_v[eng * 16 +: 16];
+  wire [15:0] fout_head  = fout_head_v[eng * 16 +: 16];
+  wire        fout_empty = fout_empty_v[eng];
+
   wire       byte_done = sck_up & (bitn == 3'd7);
   wire [7:0] b         = {sh_in, mosi};
   // index of the byte that completes now
@@ -95,7 +109,7 @@ module pe_host (
   always @(posedge clk) begin
     f_pv <= 1'b1;
     if (f_pv && fout_pop)
-      chk_pop: assert ($past(rst_n && !cs_n && byte_done && cmd == CMD_POP
+      chk_pop: assert ($past(rst_n && !cs_n && byte_done && op == CMD_POP
                              && nbyte != 3'd0 && !odd && pk_ok));
   end
 `endif
@@ -123,6 +137,7 @@ module pe_host (
       fin_push  <= 1'b0;
       fin_data  <= 16'd0;
       fout_pop  <= 1'b0;
+      cfg       <= CFG_RESET;
     end else begin
       mem_ren  <= 1'b0;
       mem_wen  <= 1'b0;
@@ -150,12 +165,12 @@ module pe_host (
           if (nbyte != 3'd4) nbyte <= nbyte + 3'd1;
           if (n == 3'd0) begin
             cmd <= b;
-            if (b == CMD_STATUS) begin
-              sh_out <= status[31:24];
-              snap   <= status[23:0];
+            if (b[5:0] == CMD_STATUS[5:0]) begin
+              sh_out <= status_v[b[7:6] * 32 + 24 +: 8];
+              snap   <= status_v[b[7:6] * 32 +: 24];
             end
           end else begin
-            case (cmd)
+            case (op)
               CMD_WRITE: begin
                 if (n == 3'd1) addr[8] <= b[0];
                 else if (n == 3'd2) addr[7:0] <= b;
@@ -210,6 +225,9 @@ module pe_host (
                   fout_pop <= pk_ok;
                   pk_ok    <= 1'b0;
                 end
+              end
+              CMD_CONFIG: begin
+                if (cmd[7:6] == 2'd0) cfg <= {cfg[55:0], b};
               end
               default: ;
             endcase
