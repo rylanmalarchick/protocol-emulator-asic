@@ -69,6 +69,7 @@ rate. The host sends data and commands through the FIFO from the host
 | SPI controller, mode 0 | SCK = `OUT1`, MOSI = `OUT2`, CS_N = `IO2`, MISO = `IN1` | 1 MHz, 2.5 MHz |
 | I2C controller, clock stretching | SDA = `IO0`, SCL = `IO1` | 100 kHz, 400 kHz |
 | Auto-baud UART | RX = `IN0`, TX = `IO3` | 9600, 115200, 1.03 M baud, 14 cycles per bit |
+| 1-Wire controller | DQ = `IO4` | Standard speed, 70 us slots |
 
 Auto-baud measures the bit period from a 0x55 sync byte on RX. Then it
 sends the host bytes on TX at that period and pushes the measured value
@@ -124,6 +125,8 @@ result and sets `OVF`.
 
 `test/test_fw.py` runs each program in simulation against independent
 peer models (cocotbext-uart, cocotbext-spi, cocotbext-i2c).
+`test/test_onewire.py` runs the 1-Wire program against a DS18B20 model in the
+same file. That model checks each pulse against the datasheet limits.
 
 ## External hardware
 
@@ -132,3 +135,5 @@ None is required. For protocol tests, use any of these:
 - A USB-UART adapter for UART.
 - An SPI flash or SPI sensor PMOD for SPI.
 - An I2C sensor PMOD, with pull-up resistors on `IO0` and `IO1`, for I2C.
+- A DS18B20 temperature sensor, with a 4.7 kOhm pull-up resistor on `IO4`, for
+  1-Wire.
