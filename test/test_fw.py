@@ -397,7 +397,7 @@ class LineRec:
     async def _rec(self):
         while True:
             await RisingEdge(self.dut.clk)
-            rx = int(self.dut.peer_rx.value)
+            rx = int(self.dut.peer_rx_pad.value)
             await ReadOnly()
             self.rows.append((rx, int(self.dut.uart_tx.value)))
 

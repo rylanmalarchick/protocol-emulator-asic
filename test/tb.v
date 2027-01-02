@@ -41,7 +41,10 @@ module tb ();
     i2c_sda_o = 1'b1;
     i2c_scl_o = 1'b1;
   end
-  wire [3:0] in_bus = in_pins & {2'b11, fw_miso, peer_rx};
+  // The UART line changes 1 ns after the sender's event. A bit edge can fall on
+  // a clock edge, and then the event order in the simulator would pick the cycle.
+  wire #1 peer_rx_pad = peer_rx;
+  wire [3:0] in_bus = in_pins & {2'b11, fw_miso, peer_rx_pad};
   wire [7:0] ui_in = {in_bus, run, spi_mosi, spi_sclk, spi_cs};
 
   // IO pads: the pad level is the chip's level when uio_oe is 1, else io_ext.
