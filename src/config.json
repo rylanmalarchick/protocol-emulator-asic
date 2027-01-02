@@ -37,6 +37,10 @@
   "//": "which otherwise lost about 0.5 ns to routing after the post-CTS repair.",
   "PL_RESIZER_SETUP_SLACK_MARGIN": 1.5,
   "RUN_POST_GRT_RESIZER_TIMING": 1,
+  "//": "Wire length and slew limits for the placement repair. Without them, one SRAM",
+  "//": "address net ran 1169 um with no buffer and lost 1.7 ns at the slow corner (N_ENG = 2).",
+  "DESIGN_REPAIR_MAX_WIRE_LENGTH": 300,
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 40,
   "GRT_RESIZER_SETUP_SLACK_MARGIN": 1.0,
 
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
