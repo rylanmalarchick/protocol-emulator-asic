@@ -1,5 +1,5 @@
 """ISA v0 firmware: UART TX, UART RX, SPI controller, I2C controller,
-auto-baud UART.
+auto-baud UART, 1-Wire controller.
 
 Each function returns the program as a list of 16-bit words, for address 0.
 The host talks to a program through the two FIFOs (docs/isa.md, "Host port").
@@ -15,6 +15,7 @@ program starts. OUT pins are low after reset.
 | spi_ctrl | SCK = OUT1, MOSI = OUT2, CS_N = IO2, MISO = IN1 |
 | i2c_ctrl | SDA = IO0, SCL = IO1, open drain |
 | autobaud | RX = IN0, TX = IO3 |
+| onewire_ctrl | DQ = IO4, open drain |
 
 Host words for each program are in its docstring.
 
@@ -35,6 +36,8 @@ UART_TX_PIN = 11      # IO3
 UART_RX_PIN = 0       # IN0
 SPI_SCK, SPI_MOSI, SPI_CS_N, SPI_MISO = 1, 2, 10, 1   # OUT1, OUT2, IO2, IN1
 I2C_SDA, I2C_SCL = 8, 9                               # IO0, IO1
+
+OW_DQ = 12                                            # IO4
 
 RESYNC = 24           # cycles from TNOW to the first edge after an underrun
 
@@ -379,4 +382,88 @@ def autobaud():
     _loop(p)
     p.label("done")
     p.emit(isa.waitt(), isa.halt())
+    return p.words()
+
+
+# 1-Wire standard speed, in microseconds. The limits are in the DS18B20
+# datasheet, "AC electrical characteristics"; the slot times are in Maxim
+# application note 126, with one change: the note samples a read slot at
+# 15 us, which is the tRDV limit, and this program samples at 13 us.
+OW_RESET_LOW = 480        # tRSTL >= 480
+OW_PRESENCE = 70          # release to presence sample: tPDHIGH is 15 to 60
+OW_IDLE_CHECK = 390       # presence sample to idle sample, 460 after release
+OW_RESET_TAIL = 20        # idle sample to the next slot: tRSTH >= 480 in all
+OW_SLOT = 70              # slot start to slot start
+OW_LOW1 = 6               # write 1 and read: low time, 1 to 15
+OW_LOW0 = 60              # write 0: low time, 60 to 120
+OW_SAMPLE = 13            # read: slot start to sample, tRDV <= 15
+
+
+def onewire_ctrl(clk_hz=CLK_HZ):
+    """1-Wire controller, standard speed. DQ = IO4, open drain.
+
+    Host words:
+      0x00dd  write byte dd, LSB first.
+      0x0100  reset. Push 0x0101 if a device answers, 0x0103 if no device
+              answers, 0x0100 if the line stays low (short to ground).
+      0x0200  read a byte, LSB first. Push 0x00dd.
+      0x0300  halt after the current slot ends.
+
+    Reset pushes 0x0100 | (p << 1) | q. p is the line at 70 us after the
+    release (0: presence pulse). q is the line at 460 us (1: idle again).
+    Slots of words that are in the FIFO follow each other at 70 us.
+    """
+    def us(t):
+        return round(t * clk_hz / 1e6)
+
+    if us(OW_PRESENCE) >= 1 << 12 or us(OW_RESET_LOW + OW_PRESENCE) >= 1 << 15:
+        raise ValueError(f"clock {clk_hz} Hz is too fast for the 1-Wire delays")
+    p = Prog()
+    dq = OW_DQ
+    p.emit(isa.li(5, us(OW_RESET_LOW)), isa.li(6, us(OW_IDLE_CHECK)))
+    p.emit(isa.ldi(4, 1), isa.ldi(7, 8), isa.tnow())
+    _fetch(p)
+    p.emit(isa.alu(2, 1, MOV), isa.alu(2, 7, SHR))
+    p.bz(2, "wr")
+    p.emit(isa.addi(2, -1))
+    p.bz(2, "rst")
+    p.emit(isa.addi(2, -1))
+    p.bz(2, "rd")
+    p.emit(isa.waitt(), isa.halt())             # 0x0300
+
+    p.label("rst")                              # 0x0100
+    p.emit(isa.pin(dq, LOW, at=True), isa.dlyr(5))
+    p.emit(isa.pin(dq, RELEASE, at=True), isa.dly(us(OW_PRESENCE)))
+    p.emit(isa.alu(1, 1, XOR), isa.get(1, dq, at=True, msb=True))
+    p.emit(isa.dlyr(6), isa.get(1, dq, at=True, msb=True))
+    p.emit(isa.dly(us(OW_RESET_TAIL)))
+    p.emit(isa.ldi(1, 1, high=True), isa.push(1))
+    _loop(p)
+
+    p.label("wr")                               # 0x00dd
+    p.emit(isa.ldi(3, 8))
+    p.label("wbit")
+    p.emit(isa.pin(dq, LOW, at=True))
+    p.emit(isa.alu(2, 1, MOV), isa.alu(2, 4, AND))
+    p.bz(2, "w0")
+    p.emit(isa.dly(us(OW_LOW1)), isa.pin(dq, RELEASE, at=True))
+    p.emit(isa.dly(us(OW_SLOT) - us(OW_LOW1)))
+    p.jmp("wnext")
+    p.label("w0")
+    p.emit(isa.dly(us(OW_LOW0)), isa.pin(dq, RELEASE, at=True))
+    p.emit(isa.dly(us(OW_SLOT) - us(OW_LOW0)))
+    p.label("wnext")
+    p.emit(isa.alu(1, 4, SHR))
+    p.djnz(3, "wbit")
+    _loop(p)
+
+    p.label("rd")                               # 0x0200
+    p.emit(isa.ldi(3, 8))
+    p.label("rbit")
+    p.emit(isa.pin(dq, LOW, at=True), isa.dly(us(OW_LOW1)))
+    p.emit(isa.pin(dq, RELEASE, at=True), isa.dly(us(OW_SAMPLE) - us(OW_LOW1)))
+    p.emit(isa.get(1, dq, at=True), isa.dly(us(OW_SLOT) - us(OW_SAMPLE)))
+    p.djnz(3, "rbit")
+    p.emit(isa.alu(1, 7, SHR), isa.push(1))
+    _loop(p)
     return p.words()

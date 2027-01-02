@@ -48,9 +48,9 @@ TOPLEVEL = tb
 # test_model reads internal RTL state (tb.user_project.core) in every cycle.
 # The gate-level netlist has no such hierarchy, so GATES=yes omits test_model.
 ifneq ($(GATES),yes)
-COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw,test_model
+COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw,test_onewire,test_model
 else
-COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw
+COCOTB_TEST_MODULES = test_host,test_isa,test_timing,test_fw,test_onewire
 endif
 
 # include cocotb's make rules to take care of the simulator setup
