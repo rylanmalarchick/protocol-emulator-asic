@@ -40,7 +40,7 @@ module tt_um_rylanmalarchick_protoemu (
   wire [11:0] in_lvl = sync2[12:1];   // IN0..IN3, IO0..IO7
 
   // Number of engines (docs/isa.md, "Engines"). At most 4.
-  localparam N_ENG = 3;
+  localparam N_ENG = 2;
 
   // host port
   wire [1:0]   h_eng;
