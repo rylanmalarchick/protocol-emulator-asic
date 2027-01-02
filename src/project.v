@@ -188,7 +188,7 @@ module tt_um_rylanmalarchick_protoemu (
       pin_own[j] = 1'b0;
       for (i = 0; i < N_ENG; i = i + 1) begin
         if (owned[i][j]) begin
-          pin_lvl[j] = pin_lvl[j] & (e_lvl[i][j] | ~e_oe[i][j]);
+          pin_lvl[j] = pin_lvl[j] & e_lvl[i][j];   // 1 when released
           pin_oe[j]  = pin_oe[j] | e_oe[i][j];
           pin_own[j] = 1'b1;
         end

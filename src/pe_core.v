@@ -134,6 +134,7 @@ module pe_core (
   wire [13:0] c_pend;
   wire [13:0] c_lvl;
   wire [13:0] c_oe;
+  wire [13:0] c_hi;
 
   // capture units (pe_cap, one per input pin)
   reg  [11:0]  in_q;
@@ -467,7 +468,7 @@ module pe_core (
       pe_cmp u_cmp (
         .clk(clk), .rst_n(rst_n), .start(start), .run(run),
         .ld(ld), .ld_now(c_now), .act_in(c_a), .ti(ti), .now(now),
-        .pend(c_pend[g]), .lvl(c_lvl[g]), .oe(c_oe[g])
+        .pend(c_pend[g]), .lvl(c_lvl[g]), .oe(c_oe[g]), .hi(c_hi[g])
       );
 `ifdef FORMAL
       // A load happens only to a unit with no pending action.
@@ -479,7 +480,8 @@ module pe_core (
     end
   endgenerate
 
-  assign out_lvl = c_lvl;
+  // IO pins: the level, or 1 when released. OUT pins: the level.
+  assign out_lvl = {c_hi[13:6], c_lvl[5:0]};
   assign io_oe   = c_oe[13:6];
 
   // ---------------------------------------------------------------- capture units

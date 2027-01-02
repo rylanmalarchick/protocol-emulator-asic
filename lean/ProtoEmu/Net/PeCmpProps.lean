@@ -129,7 +129,7 @@ theorem step_idle (s : St) (i : In) (hr : i.running) (h4 : i.ld = false) :
     t12, t13, t14, t15, n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14, n15⟩ := i
   simp only at h1 h2 h3 h4
   subst h1 h2 h3 h4
-  obtain ⟨r0, r1, d0, d1, d10, d11, d12, d13, d14, d15, d2, d3, d4, d5, d6, d7, d8, d9, lv, oe, pd⟩ := s
+  obtain ⟨r0, r1, d0, d1, d10, d11, d12, d13, d14, d15, d2, d3, d4, d5, d6, d7, d8, d9, hi, lv, oe, pd⟩ := s
   cases pd <;> cases r0 <;> cases r1 <;>
     simp [step, fire, St.dueL, In.nowL, St.act, actLvl, actOe, Bool.or_assoc]
 

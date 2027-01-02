@@ -17,7 +17,8 @@ module pe_cmp (
     input  wire [15:0] now,
     output reg         pend,
     output reg         lvl,
-    output reg         oe
+    output reg         oe,
+    output reg         hi          // lvl | ~oe as a register: no glitch at the pin
 );
 
   reg [15:0] due;                  // fire cycle - 1
@@ -28,15 +29,16 @@ module pe_cmp (
   always @(posedge clk) begin
     if (!rst_n || start) begin
       pend <= 1'b0; due <= 16'd0; act_r <= 2'd0; lvl <= 1'b0; oe <= 1'b0;
+      hi <= 1'b1;
     end else if (!run) begin
       pend <= 1'b0;
     end else begin
       if ((ld & ld_now) | fire) begin
         case (act)
-          2'b00: begin lvl <= 1'b0; oe <= 1'b1; end
-          2'b01: begin lvl <= 1'b1; oe <= 1'b1; end
-          2'b10: oe <= 1'b0;
-          default: begin lvl <= ~lvl; oe <= 1'b1; end
+          2'b00: begin lvl <= 1'b0; oe <= 1'b1; hi <= 1'b0; end
+          2'b01: begin lvl <= 1'b1; oe <= 1'b1; hi <= 1'b1; end
+          2'b10: begin oe <= 1'b0; hi <= 1'b1; end
+          default: begin lvl <= ~lvl; oe <= 1'b1; hi <= ~lvl; end
         endcase
       end
       if (fire) pend <= 1'b0;
@@ -53,6 +55,7 @@ module pe_cmp (
   always @(posedge clk) f_past <= 1'b1;
   // Compare unit rules (docs/isa.md, "Compare units").
   always @(posedge clk) begin
+    if (f_past) chk_hi: assert (hi == (lvl | ~oe));
     if (f_past && $past(rst_n) && $past(run) && !$past(start)) begin
       if ($past((ld & ld_now) | fire)) begin
         case ($past(act))
